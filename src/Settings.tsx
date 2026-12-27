@@ -210,13 +210,14 @@ function serviceBase(input: string) {
   return url.origin
 }
 
-function Connect({ prefill = '' }: { prefill?: string }) {
+function Connect({ prefill }: { prefill?: string }) {
   const { me, auth, open, notify, avatarPair } = useApp()
   const faces = avatarSet(avatarPair).src
-  const [joining, setJoining] = useState(!!prefill || (trial && !trialPermission()))
-  const [name, setName] = useState(trial || prefill ? '' : me.name)
-  const [invite, setInvite] = useState(prefill)
-  const [endpoint, setEndpoint] = useState(prefill ? '' : defaultBase)
+  const fromInvite = prefill !== undefined
+  const [joining, setJoining] = useState(fromInvite || (trial && !trialPermission()))
+  const [name, setName] = useState(trial || fromInvite ? '' : me.name)
+  const [invite, setInvite] = useState(prefill ?? '')
+  const [endpoint, setEndpoint] = useState(fromInvite ? '' : defaultBase)
   const { run, busy } = useTask()
   const code = invite.replace(/[\s-]/g, '').toUpperCase()
   const needsAddress = Capacitor.isNativePlatform() && !defaultBase
@@ -243,7 +244,7 @@ function Connect({ prefill = '' }: { prefill?: string }) {
         })
       }}
     >
-      {(trial || prefill) && (
+      {(trial || fromInvite) && (
         <div className="trial-hero">
           <div className="paired-faces">
             <img src={faces[0]} alt="" />
@@ -253,9 +254,11 @@ function Connect({ prefill = '' }: { prefill?: string }) {
           <h2>{joining ? '加入你们的小屋' : '一起住进恋屿'}</h2>
           <span>
             {joining
-              ? prefill
-                ? '邀请码已填好，取个昵称就能加入'
-                : '输入第一台手机显示的邀请码'
+              ? prefill === '' && !code
+                ? '邀请链接不完整，请向另一半索取 16 位邀请码'
+                : prefill
+                  ? '邀请码已填好，取个昵称就能加入'
+                  : '输入第一台手机显示的邀请码'
               : '创建后，让另一半扫你屏幕上的二维码'}
           </span>
         </div>
@@ -310,7 +313,7 @@ function Connect({ prefill = '' }: { prefill?: string }) {
           />
         </label>
       )}
-      {!trial && !prefill && (
+      {!trial && (!fromInvite || needsAddress) && (
         <details className="us-server" open={needsAddress || undefined}>
           <summary>服务地址{needsAddress ? '（必填）' : '（自托管）'}</summary>
           <input
@@ -390,6 +393,9 @@ function Pair({ session }: { session: Session }) {
     const timer = window.setTimeout(() => setNow(Date.now()), Math.max(0, expiresAt - Date.now() + 20))
     return () => window.clearTimeout(timer)
   }, [other.id, valid, expiresAt])
+  useEffect(() => {
+    if (connection !== 'offline') setDisconnect(false)
+  }, [connection])
   if (connection === 'offline' && disconnect)
     return (
       <div className="flow">
@@ -572,13 +578,14 @@ function Message({ id }: { id?: string }) {
   const item = messages.find((m) => m.id === id)
   if (!item) return <Empty>消息已删除</Empty>
   const mine = item.memberId === me.id
+  const at = session ? item.updatedAt : stamp(item)
   return (
     <div className="flow">
       <div className="us-sender">
         <Avatar id={item.memberId} />
         <b>{mine ? me.name : other.name}</b>
         <small>
-          {iso(stamp(item))} {time(stamp(item))}
+          {iso(at)} {time(at)}
         </small>
       </div>
       <p className="us-note us-text">{item.data.text}</p>

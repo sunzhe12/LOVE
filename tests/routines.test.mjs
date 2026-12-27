@@ -79,9 +79,20 @@ test('同一角色在不同日期的重复配文才形成建议。删除来源�
   )
 })
 test('多种活动、否定、平票不武断推荐，建议不改变角色作息', () => {
-  for (const caption of ['一边喝茶一边看书', '不想工作', '日落'])
+  for (const caption of [
+    '一边喝茶一边看书',
+    '不想工作',
+    '日落',
+    '不加班',
+    '不用工作',
+    '没时间听歌',
+    '不午睡',
+    '来不及看书',
+  ])
     assert.equal(fromCaption(caption), undefined)
   assert.equal(fromCaption('今晚的咖啡很香'), 'tea')
+  assert.equal(fromCaption('不忙的时候看书'), 'read')
+  assert.ok(!ideas([photo(21, '不加班'), photo(22, '终于不用加班')])[2])
   const rows = [photo(21), photo(22), photo(23, '喝茶'), photo(24, '喝茶')]
   assert.ok(!ideas(rows)[2])
   assert.deepEqual(atHome(rows, members, monday()), ['work', 'read'])

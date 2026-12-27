@@ -93,7 +93,7 @@ try {
   await find(b, '喜欢初夏的傍晚')
   await tap(a, '心愿单')
   await tap(a, '添加心愿')
-  await dlg(a).locator('input').first().fill('海边音乐节')
+  await dlg(a).getByLabel('一起想做的事').fill('海边音乐节')
   await tap(a, '保存')
   await tap(b, '心愿单')
   await find(b, '海边音乐节')

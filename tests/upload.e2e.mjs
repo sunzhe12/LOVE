@@ -102,6 +102,42 @@ async function enterSharedRoom(p) {
   assert.equal(await story(p).inputValue(), '')
 }
 
+async function delayedSave(p) {
+  await sample(p, '慢网中的第一张')
+  const hold = Promise.withResolvers()
+  await p.route(
+    '**/api/record',
+    async (route) => {
+      await hold.promise
+      await route.continue()
+    },
+    { times: 1 },
+  )
+  try {
+    const sending = p.waitForRequest('**/api/record')
+    await tap(sheet(p), '存入相册')
+    await sending
+    await tap(sheet(p), '关闭')
+    await open(p)
+    await story(p).fill('重新打开后编辑的第二张')
+    await cached(p)
+  } finally {
+    hold.resolve()
+  }
+  await sheet(p)
+    .getByText(/上一张已存入相册/)
+    .waitFor()
+  await tap(sheet(p), '关闭')
+  await open(p)
+  assert.equal(await story(p).inputValue(), '重新打开后编辑的第二张', '旧请求不能清除新草稿')
+  await tap(sheet(p), '存入相册')
+  await photo(p, '重新打开后编辑的第二张').waitFor()
+  assert.equal(await photo(p, '慢网中的第一张').count(), 1)
+  await open(p)
+  assert.equal(await story(p).inputValue(), '')
+  console.log('慢网保存期间关闭并重新编辑，旧请求回包不会清除新草稿')
+}
+
 async function retry(p) {
   // Commit the first upload but discard its response, simulating network loss at the worst time.
   const uploads = []
@@ -199,6 +235,7 @@ try {
   await inputAndCompression(p)
   await nestedPhoto(p)
   await enterSharedRoom(p)
+  await delayedSave(p)
   await retry(p)
   await leave(p)
   assert.deepEqual(errors, [])

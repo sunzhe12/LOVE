@@ -8,6 +8,8 @@ export function readEntry() {
   if (fragment.has('join') || fragment.has('try'))
     history.replaceState(history.state, '', location.pathname + location.search)
   if (trial && /^[a-f0-9]{32}$/.test(create)) sessionStorage.setItem('trial-create', create)
+  // A broken join link is different from a normal launch.
+  if (!fragment.has('join')) return undefined
   return /^[A-HJ-NP-Z2-9]{16}$/.test(invite) ? invite : ''
 }
 export const startInvite = readEntry()

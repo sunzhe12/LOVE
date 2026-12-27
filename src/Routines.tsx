@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import {
   BookOpen,
   Coffee,
@@ -113,49 +113,50 @@ function TryPair({ pair, change }: { pair: Daily; change: (pair: Daily) => void 
 export function RoutineEditor({ daily, showDaily }: Screen) {
   const { me, session, rows, members, photos, canSaveRoutine, notify, pop, setRoutine } = useApp()
   const { busy, run } = useTask()
+  const editor = useRef<HTMLDivElement>(null)
   const [now] = useState(() => new Date())
   const current = daySlot(now)
   const [type, setType] = useState<DayType>(current.type)
   const [owner, select] = useState(me.id)
   const [tryMode, showTry] = useState(!canSaveRoutine)
   const [pair, changePair] = useState<Daily>(() => daily ?? atHome(rows, members, now))
-  const [base] = useState(() => rows.filter((r) => r.kind === 'routine'))
-  const [drafts, updateDrafts] = useState<Record<string, Routine>>({})
+  // Keep watching synced schedules until the first edit. Switching members is
+  // already guarded while a draft exists, so only one draft can be active.
+  const [edits, setEdits] = useState<{ initial: Routine; seq: number; plan: Routine }>()
   const member: Member = members.find((m) => m.id === owner) ?? me
   const side = members[1]?.id === owner ? 1 : 0
   const editable = canSaveRoutine && (!session || me.id === owner)
-  const saved = scheduleOf(base, owner)
-  const original = saved?.data ?? emptyRoutine()
-  const draft = drafts[owner] ?? original
-  const touched = (id: string) => {
-    const edits = drafts[id]
-    const initial = scheduleOf(base, id)?.data ?? emptyRoutine()
-    return (
-      edits &&
-      (['weekday', 'weekend'] as const).some((day) => edits[day].some((v, i) => v !== initial[day][i]))
-    )
-  }
-  const dirty = !!touched(owner)
-  const stale = (saved?.seq ?? 0) !== (scheduleOf(rows, owner)?.seq ?? 0)
+  const saved = scheduleOf(rows, owner)
+  const seq = saved?.seq ?? 0
+  const initial = edits?.initial ?? saved?.data ?? emptyRoutine()
+  const draft = edits?.plan ?? initial
+  const stale = !!edits && edits.seq !== seq
+  const canReset = [...draft.weekday, ...draft.weekend].some((v) => v !== 'auto')
   const ideas = useMemo(
     () => (editable ? suggestions(photos, owner, type, now) : []),
     [editable, photos, owner, type, now],
   )
+  function adjust(plan: Routine) {
+    const dirty = (['weekday', 'weekend'] as const).some((day) =>
+      plan[day].some((v, i) => v !== initial[day][i]),
+    )
+    setEdits(dirty ? { initial, seq, plan } : undefined)
+  }
   function choose(index: number, value: Choice) {
     const changes = [...draft[type]]
     changes[index] = value
-    updateDrafts({ ...drafts, [owner]: { ...draft, [type]: changes } })
+    adjust({ ...draft, [type]: changes })
   }
   function finish(next?: Daily) {
     showDaily?.(next)
     pop()
   }
   function guard(next: () => void) {
-    if (dirty) notify('先保存或撤销本次调整')
+    if (edits) notify(stale ? '作息已更新，请先查看最新安排' : '先保存或撤销本次调整')
     else next()
   }
   return (
-    <div className="flow routines">
+    <div className="flow routines" ref={editor}>
       <div className="segments">
         <button
           className={!tryMode ? 'selected' : ''}
@@ -189,7 +190,7 @@ export function RoutineEditor({ daily, showDaily }: Screen) {
                 key={m.id}
                 disabled={busy}
                 aria-pressed={owner === m.id}
-                onClick={() => guard(() => select(m.id))}
+                onClick={() => owner !== m.id && guard(() => select(m.id))}
               >
                 <Avatar id={m.id} />
                 <span>{m.name}</span>
@@ -230,7 +231,7 @@ export function RoutineEditor({ daily, showDaily }: Screen) {
                     <select
                       aria-label={label + '活动'}
                       value={setting}
-                      disabled={!editable || busy}
+                      disabled={!editable || busy || stale}
                       onChange={(e) => choose(i, e.currentTarget.value as Choice)}
                     >
                       <option value="auto">默认 · {activities[auto]}</option>
@@ -246,7 +247,7 @@ export function RoutineEditor({ daily, showDaily }: Screen) {
                       <small>
                         有 {idea.dates.length} 天在这个时段提到{activities[idea.activity]}相关的事。
                       </small>
-                      <button disabled={busy} onClick={() => choose(i, idea.activity)}>
+                      <button disabled={busy || stale} onClick={() => choose(i, idea.activity)}>
                         采用{activities[idea.activity]}
                       </button>
                     </div>
@@ -268,18 +269,20 @@ export function RoutineEditor({ daily, showDaily }: Screen) {
                 </small>
               </details>
               {stale ? (
-                <button className="soft" onClick={pop}>
-                  作息有更新，请关闭后重新打开
+                <button className="soft" disabled={busy} onClick={() => setEdits(undefined)}>
+                  作息已更新，放弃调整并查看最新安排
                 </button>
               ) : (
                 <>
                   <button
                     className="primary"
                     data-testid="routine-save"
-                    disabled={busy || !dirty}
+                    disabled={busy || !edits}
                     onClick={() =>
                       run(async () => {
-                        await setRoutine(owner, draft, saved?.seq ?? 0)
+                        await setRoutine(owner, draft, seq)
+                        // A late save must not interrupt whatever the user opened next.
+                        if (!editor.current) return
                         finish()
                         notify(session ? '已保存并分享作息' : '已保存' + member.name + '的作息')
                       })
@@ -288,18 +291,12 @@ export function RoutineEditor({ daily, showDaily }: Screen) {
                     {session ? '保存并分享作息' : '保存作息'}
                   </button>
                   <div className="row between routine-reset">
-                    {dirty && (
-                      <button
-                        disabled={busy}
-                        onClick={() => updateDrafts({ ...drafts, [owner]: original })}
-                      >
+                    {edits && (
+                      <button disabled={busy} onClick={() => setEdits(undefined)}>
                         撤销调整
                       </button>
                     )}
-                    <button
-                      disabled={busy}
-                      onClick={() => updateDrafts({ ...drafts, [owner]: emptyRoutine() })}
-                    >
+                    <button disabled={busy || !canReset} onClick={() => adjust(emptyRoutine())}>
                       <RefreshCw />
                       全部恢复默认
                     </button>

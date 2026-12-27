@@ -50,6 +50,8 @@ export default function Cycle() {
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [draft, setDraft] = useState<Period | null>(null)
   const [deleting, setDeleting] = useState('')
+  const [conflict, setConflict] = useState(false)
+  const previousEnd = useRef('')
   const form = useRef<HTMLFormElement>(null)
 
   useEffect(() => {
@@ -81,7 +83,12 @@ export default function Cycle() {
     )
 
   const ongoing = rows.find((r) => !r.end)
-  const editing = draft && rows.some((r) => r.id === draft.id)
+  const editing = draft && (conflict || rows.some((r) => r.id === draft.id))
+  const error =
+    draft &&
+    (conflict
+      ? '这条记录已在另一页面更新。请复制想保留的备注，取消后重新选择。'
+      : validate(draft, rows, today))
   const next = monthOf(shift(month, 31))
   const offset = (new Date(month).getUTCDay() + 6) % 7
   const count = diff(next, month)
@@ -89,6 +96,8 @@ export default function Cycle() {
   const duration = (r: Period) => diff(r.end || today, r.start) + 1
 
   function edit(r: Period) {
+    setConflict(false)
+    previousEnd.current = ''
     setDeleting('')
     setDraft(r)
     setMonth(monthOf(r.start))
@@ -103,22 +112,39 @@ export default function Cycle() {
     edit(recordAt(day) ?? { id: uid(), start: day, end: day === today ? '' : day, flow: '', note: '' })
   }
 
+  function toggleOngoing() {
+    if (!draft) return
+    if (draft.end) previousEnd.current = draft.end
+    const end = draft.end
+      ? ''
+      : previousEnd.current >= draft.start && previousEnd.current <= today
+        ? previousEnd.current
+        : today
+    setDraft({ ...draft, end })
+  }
+
   function save(record: Period, remove = false) {
-    const error = !remove && validate(record, rows, today)
-    if (error) return notify(error)
     void run(async () => {
       try {
         // Keep all period data in the private object store, including in paired mode.
         const tx = (await privateDB()).transaction('private', 'readwrite')
         const current: Period[] = order((await tx.store.get('cycles')) ?? [])
-        if (JSON.stringify(current) !== JSON.stringify(rows)) {
+        // Preserve unrelated changes from another tab; never overwrite its edit to this row.
+        const match = (r: Period) => r.id === record.id
+        if (JSON.stringify(current.find(match)) !== JSON.stringify(rows.find(match))) {
           setRows(current)
-          setDraft(null)
           setDeleting('')
-          notify('记录已在另一页面更新，请重新选择')
+          if (draft) setConflict(true)
+          else notify('记录已在另一页面更新，请重新选择')
           return
         }
-        const remaining = rows.filter((r) => r.id !== record.id)
+        const invalid = !remove && validate(record, current, today)
+        if (invalid) {
+          setRows(current)
+          notify(invalid)
+          return
+        }
+        const remaining = current.filter((r) => r.id !== record.id)
         const updated = remove ? remaining : order([...remaining, { ...record, note: record.note.trim() }])
         await tx.store.put(updated, 'cycles')
         await tx.done
@@ -135,7 +161,7 @@ export default function Cycle() {
 
   function submit(event: FormEvent) {
     event.preventDefault()
-    if (draft) save(draft)
+    if (draft && !error) save(draft)
   }
 
   return (
@@ -241,11 +267,7 @@ export default function Cycle() {
             </label>
           </div>
           <div className="cycle-options">
-            <button
-              type="button"
-              aria-pressed={!draft.end}
-              onClick={() => setDraft({ ...draft, end: draft.end ? '' : today })}
-            >
+            <button type="button" aria-pressed={!draft.end} onClick={toggleOngoing}>
               {!draft.end && <Check size={13} />}进行中
             </button>
             <small>结束日期留空即为进行中</small>
@@ -271,7 +293,8 @@ export default function Cycle() {
             value={draft.note}
             onChange={(e) => setDraft({ ...draft, note: e.target.value })}
           />
-          <button className="primary" type="submit" disabled={busy}>
+          {error && <small role="alert">{error}</small>}
+          <button className="primary" type="submit" disabled={busy || !!error}>
             {editing ? '保存修改' : '保存记录'}
           </button>
         </form>

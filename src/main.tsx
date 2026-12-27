@@ -12,6 +12,7 @@ import {
   Bell,
   X,
   ChevronLeft,
+  WifiOff,
 } from 'lucide-react'
 import { Provider, useApp, type Tab, type Panel, type Screen } from './lib/store'
 import { Home, History, EditRecord, Mood, RecordMenu, Notices } from './Home'
@@ -154,17 +155,18 @@ function Sheet({
 function App() {
   useMobileViewport()
   usePhoneBack()
-  const { ready, tab, navigate, stack, open, pop, unread, session, connection, toast, roomVersion } =
+  const { ready, tab, navigate, stack, open, pop, unread, session, connection, toast, viewVersion } =
     useApp()
   const overlay = stack.length > 0
+  const waiting = !!session && !ready && connection === 'offline'
   useEffect(() => {
     document.body.classList.toggle('locked', overlay)
     const esc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && overlay) pop()
+      if (e.key === 'Escape' && !e.isComposing && overlay) pop()
     }
     window.addEventListener('keydown', esc)
     return () => window.removeEventListener('keydown', esc)
-  }, [overlay])
+  }, [stack])
   useEffect(() => {
     if (Capacitor.getPlatform() !== 'android') return
     const listener = NativeApp.addListener('backButton', () => {
@@ -175,12 +177,12 @@ function App() {
     return () => {
       void listener.then((handle) => handle.remove())
     }
-  }, [tab, overlay])
+  }, [tab, stack])
   const page: Record<Tab, ReactNode> = {
     home: <Home />,
     chat: <Chat />,
-    album: <Album />,
-    room: <Room key={roomVersion} />,
+    album: <Album key={viewVersion} />,
+    room: <Room key={viewVersion} />,
     us: <Settings />,
   }
   return (
@@ -192,7 +194,7 @@ function App() {
               <img src="/mark.svg" alt="" />
               恋屿
             </button>
-            <nav aria-label="主要功能">
+            <nav aria-label="主要功能" hidden={waiting}>
               {pages.map(([key, label, Icon]) => (
                 <button
                   key={key}
@@ -206,7 +208,7 @@ function App() {
                 </button>
               ))}
             </nav>
-            <div className="tools">
+            <div className="tools" hidden={waiting}>
               <button className="icon" aria-label="消息与提醒" onClick={() => open('notice')}>
                 <Bell />
                 {!!unread && <i />}
@@ -218,12 +220,32 @@ function App() {
             </div>
           </div>
         </header>
-        {session && connection === 'offline' && (
+        {session && ready && connection === 'offline' && (
           <button className="offline" onClick={() => open('pair')}>
             连接中断，正在重试 · 查看连接
           </button>
         )}
-        <main className="shell">{ready ? page[tab] : <div className="empty">正在打开恋屿…</div>}</main>
+        <main className="shell">
+          {ready ? (
+            page[tab]
+          ) : waiting ? (
+            <section className="card flow waiting-for-sync">
+              <WifiOff aria-hidden />
+              <h2>双人记录暂未载入</h2>
+              <p>网络恢复后会自动同步。你仍可查看本机保存的生理期记录。</p>
+              <button className="primary" onClick={() => open('pair')}>
+                查看连接
+              </button>
+              <button className="soft" onClick={() => open('cycle')}>
+                生理期 · 仅本机
+              </button>
+            </section>
+          ) : (
+            <div className="empty" role="status">
+              正在打开恋屿…
+            </div>
+          )}
+        </main>
       </div>
       {stack.map((s, i) => (
         <Sheet key={i + s.panel} s={s} child={i > 0} top={i === stack.length - 1}>

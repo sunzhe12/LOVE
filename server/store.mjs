@@ -159,14 +159,13 @@ export class Store {
         throw new ApiError(404, 'NOT_FOUND', '未找到记录')
       if (previous?.deleted && !deleted && !reusable.has(kind))
         throw new ApiError(409, 'CONFLICT', '记录已被删除')
-      if (createOnly && previous) {
-        // 只在重试时读取原图。首次上传成功但回包丢失时，原样返回已保存版本。
+      if (previous && (createOnly || (kind === 'message' && !deleted))) {
+        // A lost reply must not cause duplicate unread notifications or move a message in the log.
         const current = unpack(
           this.db.prepare('SELECT * FROM records WHERE roomId=? AND id=?').get(roomId, id),
         )
-        if (!isDeepStrictEqual(current.data, body.data))
-          throw new ApiError(409, 'CONFLICT', '同一标识的照片内容已变化，请刷新相册')
-        return current
+        if (isDeepStrictEqual(current.data, body.data)) return current
+        if (createOnly) throw new ApiError(409, 'CONFLICT', '同一标识的照片内容已变化，请刷新相册')
       }
       if (!deleted && (kind === 'echo' || kind === 'pin')) {
         const source = this.#checkLinks(roomId, memberId, body, previous)

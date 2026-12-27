@@ -325,6 +325,19 @@ nav i {
   right: auto;
   left: 16px;
 }
+.waiting-for-sync {
+  max-width: 420px;
+  margin: clamp(16px, 12vh, 140px) auto 0;
+  text-align: center;
+}
+.waiting-for-sync > svg {
+  align-self: center;
+  color: var(--muted);
+}
+.waiting-for-sync p {
+  color: var(--muted);
+  line-height: 1.6;
+}
 .offline {
   color: #ab394e;
   background: #ffe3e7;
@@ -391,7 +404,13 @@ nav i {
   max-width: 65%;
   white-space: nowrap;
 }
+.couple > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .couple svg {
+  flex-shrink: 0;
   color: currentColor;
   width: 1.06em;
   height: 1.06em;
@@ -790,6 +809,9 @@ nav i {
 }
 .wish-line.done svg {
   width: 16px;
+}
+.wish-line b {
+  white-space: pre-line;
 }
 .wish-line.done b {
   text-decoration: line-through;

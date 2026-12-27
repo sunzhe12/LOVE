@@ -41,6 +41,7 @@ export default function RoomScene(props: RoomProps) {
   const room = useRef<Engine | null>(null)
   const wake = useRef(() => {})
   const drag = useRef<Gesture | null>(null)
+  const tap = useRef<Gesture | null>(null)
   useEffect(() => {
     const host = mount.current
     if (!host || flat) return
@@ -209,6 +210,7 @@ export default function RoomScene(props: RoomProps) {
           : '小屋固定视角，点物件看回忆，' + (props.focus === undefined ? '点空处重播' : '点空处回到全景')
       }
       onPointerDown={(e) => {
+        tap.current = null
         if (!e.isPrimary || e.button !== 0) {
           drag.current = null
           return
@@ -242,15 +244,20 @@ export default function RoomScene(props: RoomProps) {
         if (d?.id !== e.pointerId) return
         drag.current = null
         move(e, d)
-        if (d.axis) return
-        const id = d.memory
+        if (!d.axis) tap.current = d
+      }}
+      onClick={(e) => {
+        // Opening a sheet on pointerup sends the following touch click to the
+        // new sheet's backdrop or controls. Wait for that click before opening.
+        const gesture = tap.current
+        tap.current = null
+        if (e.detail === 0) return props.onTap?.()
+        if (!gesture) return
+        const id = gesture.memory
         if (id) {
           // A sync can replace the collection while a finger rests on the old object.
           if (spots.some((s) => props.keepsakes?.[s]?.id === id)) props.onKeepsake?.(id)
         } else props.onTap?.()
-      }}
-      onClick={(e) => {
-        if (e.detail === 0) props.onTap?.()
       }}
       onKeyDown={(e) => {
         if (e.key === ' ' || e.key === 'Enter') {

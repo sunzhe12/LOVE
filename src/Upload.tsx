@@ -52,8 +52,14 @@ function Editor({ scope, id, returnToEcho }: Screen & { scope: DraftScope }) {
   const revision = useRef(0)
   const submitting = useRef(false)
   const { image, text, date, manual, attempt } = draft
+  const dateError = !date
+    ? '请选择拍摄日期'
+    : date.length !== 10 || date < '1900-01-01' || date > today
+      ? '拍摄日期应在 1900 年 1 月 1 日至今天之间'
+      : ''
   const action = attempt?.action || manual || match?.action
   const busy = !!stage
+  const savedEarlier = !id && !attempt && photos.some((p) => p.id === draft.id)
   const missing = !!id && !item
   const stale = !!id && (missing || draft.ifSeq !== item?.seq)
   const editSaved =
@@ -227,11 +233,7 @@ function Editor({ scope, id, returnToEcho }: Screen & { scope: DraftScope }) {
   }
 
   async function submit(room: boolean) {
-    if (!image || !action || busy || stale || submitting.current) return
-    if (!date || date > today || date < '1900-01-01' || date.length !== 10) {
-      setError('请检查拍摄日期，不能晚于今天。')
-      return
-    }
+    if (!image || !action || dateError || busy || stale || submitting.current) return
     submitting.current = true
     cancelPending()
     setStage('sending')
@@ -239,7 +241,11 @@ function Editor({ scope, id, returnToEcho }: Screen & { scope: DraftScope }) {
     setHint('')
     setConfirm(false)
     const label = attempt?.label || (manual ? '手动选择' : match?.source + ' · ' + match?.label)
-    const next = { ...draft, attempt: { action, label, room } }
+    const next = {
+      ...draft,
+      ...(savedEarlier ? { id: uid(), createdAt: Date.now() } : {}),
+      attempt: { action, label, room, marker: uid() },
+    }
     setDraft(next)
     try {
       const cached = await persist(next)
@@ -258,7 +264,7 @@ function Editor({ scope, id, returnToEcho }: Screen & { scope: DraftScope }) {
       }
       const payload = submission(next)
       const photoId = await save('photo', payload.data, payload.id, payload.options)
-      const cleared = await forgetDraft(scope, draft.id).then(
+      const cleared = await forgetDraft(scope, next.id, next.attempt.marker).then(
         () => true,
         () => false,
       )
@@ -277,7 +283,7 @@ function Editor({ scope, id, returnToEcho }: Screen & { scope: DraftScope }) {
 
   if (!ready) return <small>正在检查本机草稿…</small>
   if (!draft.id) return <p role="alert">浏览器无法生成安全的照片编号，请使用系统浏览器或 HTTPS 打开。</p>
-  const disabled = !image || !date || !action || busy || stale
+  const disabled = !image || !!dateError || !action || busy || stale
   const retry = attempt && !busy && !stale
   const size = image.startsWith('data:') ? formatSize((image.length - image.indexOf(',') - 1) * 0.75) : ''
   return (
@@ -337,6 +343,8 @@ function Editor({ scope, id, returnToEcho }: Screen & { scope: DraftScope }) {
             min="1900-01-01"
             max={today}
             value={date}
+            aria-invalid={!!dateError}
+            aria-describedby={dateError ? 'upload-date-error' : undefined}
             disabled={busy || missing}
             onChange={(e) => update({ date: e.target.value })}
           />
@@ -357,6 +365,11 @@ function Editor({ scope, id, returnToEcho }: Screen & { scope: DraftScope }) {
           </select>
         </label>
       </div>
+      {dateError && (
+        <small id="upload-date-error" className="upload-caution" role="alert">
+          {dateError}
+        </small>
+      )}
       <small>
         {!manual && (attempt || match)
           ? (attempt?.label || match?.source + ' · ' + match?.label) + '。'
@@ -400,11 +413,16 @@ function Editor({ scope, id, returnToEcho }: Screen & { scope: DraftScope }) {
         </p>
       )}
       {stage === 'sending' && <small role="status">{session ? '正在发送，请稍候…' : '正在保存…'}</small>}
+      {savedEarlier && (
+        <small role="status" className="upload-caution">
+          上一张已存入相册。继续保存会新增一张照片，原照片会保留。
+        </small>
+      )}
       {editSaved && !busy ? (
         <button
           className="primary"
           onClick={async () => {
-            await forgetDraft(scope, draft.id).catch(() => notify('本机草稿未能清除'))
+            await forgetDraft(scope, draft.id, attempt.marker).catch(() => notify('本机草稿未能清除'))
             if (alive.current) navigate('album', draft.id)
           }}
         >

@@ -2,11 +2,13 @@
 
 > 今天没见面，也一起过了一天。
 
-[两个人的日常](docs/两个人的日常.md) · [小屋与界面说明](docs/视觉与交互.md) · [双手机扫码体验与排障](docs/V0.2.1双手机体验.md) · [产品架构与逐版开发路线](docs/产品架构与版本路线.md) · [创意实验册](docs/恋屿产品创意实验册.md) · [V0.2 验收清单](docs/V0.2验收清单.md) · [旧版升级说明](#upgrade)
+[交互回归与真机验收](docs/交互回归与验收.md) · [两个人的日常](docs/两个人的日常.md) · [小屋与界面说明](docs/视觉与交互.md) · [双手机扫码体验与排障](docs/V0.2.1双手机体验.md) · [产品架构与逐版开发路线](docs/产品架构与版本路线.md) · [创意实验册](docs/恋屿产品创意实验册.md) · [V0.2 验收清单](docs/V0.2验收清单.md) · [旧版升级说明](#upgrade)
 
 一款给两个人记录日常的手机应用。打开即可用虚构的情侣和六张照片体验。点击「我们 → 清除示例」会清理示例及依附于已删除照片的回应和摆放，保留其他个人记录。
 
 **V0.2.3**　在「小屋 → 作息 → 自由试演」给两个人各选一件事，点姓名近看。试试「唤猫」，再用「每周安排」保存两人的生活习惯。原有照片、双人动作和礼物都在「回忆」里。作息需要新版同步服务，原有常规部署需重新启动 Node 服务。
+
+**交互修订**　修复了闰日纪念日在 WebKit 中可能导致的白屏，改善两人同时编辑、断线重试、照片草稿和横屏小屋操作。已部署的服务请更新后重启，让相同消息的重复请求保留原版本。数据库结构不变。
 
 [看 22 秒小屋动画](docs/preview/小屋日常.mp4) · [近看人物](docs/preview/人物近景.png) · [作息设置](docs/preview/作息与试演.png)
 
@@ -110,6 +112,9 @@ npm ci
 npm run dev             # Vite + 同步服务。若 8787 已在运行，改用 npm run web
 npm run build           # 类型检查、许可收集、PWA 生产构建
 npm run mobile          # 构建后同步到 android 和 ios
+npm run qa              # 生产构建、Node 测试和 10 组 Chromium 交互回归
+npm run qa:webkit       # 使用上一步构建产物，运行 7 组 WebKit 回归
+npm run qa:room         # 逐一验证 WebGL 与固定视角各 25 种搭配并输出截图
 npm test                # 单元、接口、真实离线模型和扫码服务测试
 npm run e2e             # 两个独立 Chrome 会话，用内存库和模拟模型测试
 npm run e2e:mobile      # 独立模拟两台手机，含扫码配对和横屏
@@ -122,7 +127,7 @@ npm run preview:shots   # 生成手机、桌面、小屋日夜预览
 
 浏览器测试读取已生成的 `dist/`，因此修改源码后先执行 `npm run build`。默认使用本机 Google Chrome，也可把 `CHROME_PATH` 指向 Chromium 可执行文件。
 
-- [Android 工程](android) 使用应用 ID `app.heartnest.couple`。使用 Android Studio、JDK 21 和 Android SDK 36 打开，或在根目录运行 `cd android && ./gradlew assembleDebug`。产物位于 `android/app/build/outputs/apk/debug/`。另附[手动触发的 GitHub Actions 工作流](.github/workflows/android.yml)，未上传或执行。
+- [Android 工程](android) 使用应用 ID `app.heartnest.couple`。使用 Android Studio、JDK 21 和 Android SDK 36 打开，或在根目录运行 `cd android && ./gradlew assembleDebug`。产物位于 `android/app/build/outputs/apk/debug/`。仓库附有[手动触发的 GitHub Actions 工作流](.github/workflows/android.yml)，本轮未执行云端打包。
 - [iOS 工程](ios/App/App.xcodeproj) 使用 Swift Package Manager。安装完整 Xcode 后执行 `npx cap open ios`，选择开发团队和设备。正式发布前改为自己持有的 Bundle ID 并配置签名。
 - `scripts/native-art.mjs` 从 [品牌标志](public/mark.svg) 生成原生图标与启动画面。两端工程已同步资源和返回键插件。当前交付不含签名 APK、AAB 或 IPA。
 

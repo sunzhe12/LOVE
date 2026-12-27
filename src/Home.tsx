@@ -79,7 +79,7 @@ function Banner() {
   return (
     <button className="banner" onClick={() => open('start')} aria-label="设置在一起的日期">
       <span className="couple">
-        {me.name.slice(0, 8)} <Heart fill="currentColor" /> {other.name.slice(0, 8)}
+        <span>{me.name}</span> <Heart fill="currentColor" /> <span>{other.name}</span>
       </span>
       {start ? (
         <>
@@ -173,6 +173,7 @@ export function DateRow({ item }: { item: Entry<'date'> & { left: number } }) {
       <span className="grow">
         <b>{text}</b>
         <small>{yearly ? '每年 ' + md(date) : date.replaceAll('-', '.')}</small>
+        {yearly && date.endsWith('-02-29') && <small>平年按 2月28日计算</small>}
       </span>
       <span className="remaining">
         {item.left === 0 ? (
@@ -197,7 +198,7 @@ function WishRow({ item }: { item: Entry<'wish'> }) {
         aria-label={item.data.done ? '取消完成' : '完成心愿'}
         onClick={() =>
           run(async () => {
-            await save('wish', { ...item.data, done: !item.data.done }, item.id)
+            await save('wish', { ...item.data, done: !item.data.done }, item.id, { ifSeq: item.seq })
             notify(item.data.done ? '已移回待完成' : '又实现了一个心愿！')
           })
         }
@@ -383,7 +384,14 @@ export function History({ panel }: { panel: 'moods' | 'wishes' | 'dates' }) {
   )[panel]
   return (
     <div className="flow">
-      <button className="primary" onClick={() => open(next)}>
+      <button
+        className="primary"
+        onClick={() => {
+          // New wishes are always unfinished. Make the new row visible on return.
+          if (filter === 2) setFilter(0)
+          open(next)
+        }}
+      >
         <Plus />
         {label}
       </button>
@@ -412,7 +420,12 @@ export function History({ panel }: { panel: 'moods' | 'wishes' | 'dates' }) {
         <>
           <div className="segments">
             {['全部', '想做的事', '已完成'].map((s, i) => (
-              <button key={s} className={filter === i ? 'selected' : ''} onClick={() => setFilter(i)}>
+              <button
+                key={s}
+                aria-pressed={filter === i}
+                className={filter === i ? 'selected' : ''}
+                onClick={() => setFilter(i)}
+              >
                 {s}
               </button>
             ))}
@@ -429,24 +442,55 @@ export function History({ panel }: { panel: 'moods' | 'wishes' | 'dates' }) {
   )
 }
 export function EditRecord({ panel, id, text: prefill }: Screen) {
-  const { wishes, dates, start, today, save, notify, pop, open, remove } = useApp()
+  const { wishes, dates, start, rows, today, save, notify, pop, open, remove } = useApp()
   const current = (panel === 'date' ? dates : wishes).find((r) => r.id === id)
+  // Keep the version the draft was based on, even when a sync refreshes current.
+  const version = panel === 'start' ? rows.find((r) => r.kind === 'couple')?.seq : current?.seq
+  const [baseVersion, setBaseVersion] = useState(version)
+  const deleted = !!id && !current
+  const changed = deleted || version !== baseVersion
   const [text, setText] = useState(current?.data.text || prefill || '')
   const [date, setDate] = useState(
     current?.data.date ?? (panel === 'start' ? start || today : panel === 'wish' ? '' : today),
   )
   const [yearly, setYearly] = useState(current?.kind === 'date' ? current.data.yearly : true)
   const { run, busy } = useTask()
+  const dateError =
+    date && (date.length !== 10 || date < '1900-01-01')
+      ? '请选择 1900 年至 9999 年之间的日期'
+      : panel === 'start' && date > today
+        ? '恋爱开始日期不能晚于今天'
+        : ''
+  function reload() {
+    setBaseVersion(version)
+    setText(current?.data.text ?? '')
+    setDate(current?.data.date ?? start ?? today)
+    if (current?.kind === 'date') setYearly(current.data.yearly)
+  }
   return (
     <div className="flow">
-      {panel !== 'start' && (
+      {panel === 'wish' && (
         <label>
-          {panel === 'wish' ? '一起想做的事' : '纪念日名称'}
-          <input
+          一起想做的事
+          <textarea
             value={text}
+            rows={3}
+            disabled={busy}
             maxLength={500}
             onChange={(e) => setText(e.target.value)}
-            placeholder={panel === 'wish' ? '比如，去大理看日落' : '比如，第一次见面'}
+            placeholder="比如，去大理看日落"
+          />
+        </label>
+      )}
+      {panel === 'date' && (
+        <label>
+          纪念日名称
+          <input
+            value={text}
+            disabled={busy}
+            maxLength={500}
+            onChange={(e) => setText(e.target.value)}
+            placeholder="比如，第一次见面"
           />
         </label>
       )}
@@ -455,40 +499,66 @@ export function EditRecord({ panel, id, text: prefill }: Screen) {
         <input
           type="date"
           value={date}
+          disabled={busy}
           min="1900-01-01"
           max={panel === 'start' ? today : '9999-12-31'}
           onChange={(e) => setDate(e.target.value)}
         />
       </label>
+      {dateError && <small role="alert">{dateError}</small>}
       {panel === 'date' && (
         <label className="check">
-          <input type="checkbox" checked={yearly} onChange={(e) => setYearly(e.target.checked)} />
+          <input
+            type="checkbox"
+            disabled={busy}
+            checked={yearly}
+            onChange={(e) => setYearly(e.target.checked)}
+          />
           每年重复
         </label>
       )}
       {panel === 'start' && <p>从这天开始计算我们一起度过的天数。当天记为第 0 天。</p>}
       {panel === 'wish' && text.trim() && (
-        <button className="soft" onClick={() => open('writer', { task: 'plan', text })}>
+        <button className="soft" disabled={busy} onClick={() => open('writer', { task: 'plan', text })}>
           <Sparkles />
           帮我做计划
         </button>
       )}
+      {changed && !busy && (
+        <>
+          <p role="status">
+            {deleted
+              ? '这条记录已被删除，当前草稿无法保存。'
+              : '这条记录已有更新。请先复制想保留的内容，再载入最新记录。'}
+          </p>
+          {!deleted && (
+            <button className="soft" onClick={reload}>
+              放弃草稿并载入最新记录
+            </button>
+          )}
+        </>
+      )}
       <button
         className="primary"
-        disabled={busy || (panel !== 'start' && !text.trim()) || (panel !== 'wish' && !date)}
+        disabled={
+          busy ||
+          changed ||
+          !!dateError ||
+          (panel !== 'start' && !text.trim()) ||
+          (panel !== 'wish' && !date)
+        }
         onClick={() =>
           run(async () => {
-            if (id && !current) throw new Error('这条记录已删除')
-            if (date && (date.length !== 10 || date < '1900-01-01' || (panel === 'start' && date > today)))
-              throw new Error('请检查日期')
-            if (panel === 'start') await save('couple', { date }, 'couple')
+            const options = { ifSeq: baseVersion ?? 0 }
+            if (panel === 'start') await save('couple', { date }, 'couple', options)
             else if (panel === 'wish')
               await save(
                 'wish',
                 { text: text.trim(), date, done: current?.kind === 'wish' && current.data.done },
                 id,
+                options,
               )
-            else await save('date', { text: text.trim(), date, yearly }, id)
+            else await save('date', { text: text.trim(), date, yearly }, id, options)
             pop()
             notify('已保存')
           })
@@ -496,12 +566,14 @@ export function EditRecord({ panel, id, text: prefill }: Screen) {
       >
         保存
       </button>
-      {current && (
+      {current && !changed && !busy && (
         <Delete
-          onDelete={async () => {
-            await remove(current)
-            pop()
-          }}
+          onDelete={() =>
+            run(async () => {
+              await remove(current)
+              pop()
+            })
+          }
         />
       )}
     </div>
@@ -516,7 +588,13 @@ export function Mood() {
     <div className="flow">
       <div className="mood-grid">
         {Object.entries(moods).map(([name, emoji]) => (
-          <button key={name} className={name === mood ? 'selected' : ''} onClick={() => setMood(name)}>
+          <button
+            key={name}
+            disabled={busy}
+            aria-pressed={name === mood}
+            className={name === mood ? 'selected' : ''}
+            onClick={() => setMood(name)}
+          >
             <span>{emoji}</span>
             {name}
           </button>
@@ -525,6 +603,8 @@ export function Mood() {
       <textarea
         value={text}
         maxLength={500}
+        disabled={busy}
+        aria-label="心情备注"
         placeholder="想说点什么？（选填）"
         onChange={(e) => setText(e.target.value)}
       />

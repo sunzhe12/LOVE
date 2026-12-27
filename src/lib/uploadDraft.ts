@@ -12,7 +12,7 @@ export type UploadDraft = {
   date: string
   manual: Action | ''
   // Retain the exact inferred label, even if the device uses a different model on retry.
-  attempt?: { action: Action; label: string; room: boolean }
+  attempt?: { action: Action; label: string; room: boolean; marker?: string }
 }
 
 export function scopeFor(
@@ -71,9 +71,11 @@ export async function keepDraft(key: DraftScope, draft: UploadDraft, token?: str
   await storage.put('drafts', draft, key)
 }
 
-export async function forgetDraft(key: DraftScope, id: string) {
+export async function forgetDraft(key: DraftScope, id: string, marker?: string) {
   const tx = (await db()).transaction('drafts', 'readwrite')
-  if ((await tx.store.get(key))?.id === id) await tx.store.delete(key)
+  const stored = await tx.store.get(key)
+  // A slow acknowledgement must not delete edits made after reopening the sheet.
+  if (stored?.id === id && (!marker || stored.attempt?.marker === marker)) await tx.store.delete(key)
   await tx.done
 }
 

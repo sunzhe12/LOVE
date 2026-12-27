@@ -79,8 +79,9 @@ export function relative(date: string, today = iso()) {
 export function until(d: Data['date'], today = iso()) {
   if (!d.yearly || d.date >= today) return diff(d.date, today)
   function occurrence(year: number) {
-    const date = year + d.date.slice(4)
-    return shift(date, 0) === date ? date : year + '-02-28'
+    // Asking WebKit to parse 29 February in a common year yields Invalid Date.
+    // March 1 always exists. Stepping back in UTC gives the last day of February.
+    return d.date.endsWith('-02-29') ? shift(year + '-03-01', -1) : year + d.date.slice(4)
   }
   const year = Number(today.slice(0, 4))
   return diff(occurrence(year) < today ? occurrence(year + 1) : occurrence(year), today)

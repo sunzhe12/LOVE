@@ -51,7 +51,11 @@ export function Chat() {
     other,
     messages,
     session,
-    save,
+    sendMessage,
+    sending: busy,
+    stack,
+    unread,
+    markChatRead,
     open,
     connection,
     chatDraft: text,
@@ -65,7 +69,6 @@ export function Chat() {
   )
   const [asking, setAsking] = useState(false)
   const [emoji, setEmoji] = useState(false)
-  const { busy, run } = useTask()
   const board = useRef<HTMLDivElement>(null)
   function toLatest() {
     if (board.current) board.current.scrollTop = board.current.scrollHeight
@@ -85,15 +88,15 @@ export function Chat() {
     observer.observe(el)
     return () => observer.disconnect()
   }, [])
-  function send() {
-    if (!text.trim()) return
-    void run(async () => {
-      if (connection === 'offline' && session) throw Error('尚未发送，恢复网络后可再次发送')
-      await save('message', { text: text.trim() })
-      setText('')
-      setEmoji(false)
-    })
-  }
+  useEffect(() => {
+    const read = () => {
+      if (follow.current) markChatRead()
+    }
+    read()
+    document.addEventListener('visibilitychange', read)
+    return () => document.removeEventListener('visibilitychange', read)
+  }, [stack.length, unread, messages[0]?.id, newBelow])
+  const withQuestion = (text ? text + ' ' : '') + questions[question]
   return (
     <section className="card chat-box">
       <button className="peer" onClick={() => open('pair')}>
@@ -126,17 +129,20 @@ export function Chat() {
           .reverse()
           .map((row, i, list) => {
             const mine = row.memberId === me.id
-            const date = iso(stamp(row))
+            const at = session ? row.updatedAt : stamp(row)
+            const date = iso(at)
             return (
               <div key={row.id}>
-                {(!i || date !== iso(stamp(list[i - 1]))) && <div className="day">{relative(date)}</div>}
+                {(!i || date !== iso(session ? list[i - 1].updatedAt : stamp(list[i - 1]))) && (
+                  <div className="day">{relative(date)}</div>
+                )}
                 <div className={'bubble-row ' + (mine ? 'mine' : '')}>
                   <Avatar id={row.memberId} />
                   <div>
                     <button className="bubble" onClick={() => open('message', { id: row.id })}>
                       {row.data.text}
                     </button>
-                    <small>{time(stamp(row))}</small>
+                    <small>{time(at)}</small>
                   </div>
                 </div>
               </div>
@@ -163,9 +169,9 @@ export function Chat() {
               换一个
             </button>
             <button
-              disabled={text.length + questions[question].length > 1499}
+              disabled={busy || withQuestion.length > 1500}
               onClick={() => {
-                setText((text ? text + ' ' : '') + questions[question])
+                setText(withQuestion)
                 setAsking(false)
                 input.current?.focus()
               }}
@@ -178,7 +184,11 @@ export function Chat() {
       {emoji && (
         <div className="emojis">
           {['🥰', '❤️', '😘', '🥺', '🤗', '💕', '🌷', '🎉', '🍰', '🐈'].map((v) => (
-            <button key={v} onClick={() => setText(text.length < 1498 ? text + v : text)}>
+            <button
+              key={v}
+              disabled={busy || text.length + v.length > 1500}
+              onClick={() => setText(text + v)}
+            >
               {v}
             </button>
           ))}
@@ -186,9 +196,13 @@ export function Chat() {
       )}
       <form
         className="compose"
+        aria-busy={busy}
         onSubmit={(e) => {
           e.preventDefault()
-          send()
+          if (busy || !text.trim()) return
+          setEmoji(false)
+          setAsking(false)
+          void sendMessage()
         }}
       >
         <button
@@ -199,6 +213,8 @@ export function Chat() {
             setAsking(false)
           }}
           aria-label="表情"
+          aria-expanded={emoji}
+          disabled={busy}
         >
           <Smile />
         </button>
@@ -221,6 +237,8 @@ export function Chat() {
             setEmoji(false)
           }}
           aria-label="今天的小问题"
+          aria-expanded={asking}
+          disabled={busy}
           title="今天的小问题"
         >
           <Heart />
@@ -233,7 +251,7 @@ export function Chat() {
           disabled={!text.trim() || busy}
           aria-label="发送"
         >
-          <Send />
+          {busy ? <Clock3 /> : <Send />}
         </button>
       </form>
     </section>
@@ -241,17 +259,31 @@ export function Chat() {
 }
 
 export function Album() {
-  const { photos, open } = useApp()
+  const { photos, open, today } = useApp()
   const [filter, setFilter] = useState('')
   const [mosaic, setMosaic] = useState(() => localStorage.getItem('album-view') !== 'grid')
   function toggleView() {
     localStorage.setItem('album-view', mosaic ? 'grid' : 'mosaic')
     setMosaic(!mosaic)
   }
-  const shown = photos.filter((p) =>
-    (p.data.text + ' ' + p.data.date + ' ' + p.data.label).includes(filter.trim()),
-  )
-  const groups = Array.from(new Set(shown.map((p) => p.data.date.slice(0, 7))))
+  const query = filter.trim().toLowerCase()
+  const groups = new Map<string, typeof photos>()
+  let count = 0
+  for (const photo of photos) {
+    const { date, text, label, action } = photo.data
+    if (
+      query &&
+      ![text, label, date, relative(date, today), actions[action]].some((value) =>
+        value.toLowerCase().includes(query),
+      )
+    )
+      continue
+    const month = date.slice(0, 7)
+    const group = groups.get(month)
+    if (group) group.push(photo)
+    else groups.set(month, [photo])
+    count++
+  }
   return (
     <section className={'album' + (mosaic ? ' mosaic' : '')}>
       <Head
@@ -273,7 +305,7 @@ export function Album() {
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
         />
-        <small>{shown.length} 张</small>
+        <small>{count} 张</small>
         <button
           className="icon"
           aria-label={mosaic ? '切换到网格视图' : '切换到拼图视图'}
@@ -282,24 +314,29 @@ export function Album() {
           {mosaic ? <Grid2X2 /> : <LayoutDashboard />}
         </button>
       </div>
-      {groups.map((group) => (
+      {Array.from(groups, ([group, items]) => (
         <div key={group} className="album-group">
           <h3>{group.replace('-', ' 年 ')} 月</h3>
           <div className="grid">
-            {shown
-              .filter((p) => p.data.date.startsWith(group))
-              .map((row) => (
-                <button key={row.id} onClick={() => open('detail', { id: row.id })}>
-                  <img loading="lazy" src={row.data.image} alt={row.data.text || row.data.date} />
-                  <b>{row.data.text || row.data.label}</b>
-                  <small>{relative(row.data.date)}</small>
-                </button>
-              ))}
+            {items.map((row) => (
+              <button key={row.id} onClick={() => open('detail', { id: row.id })}>
+                <img loading="lazy" src={row.data.image} alt={row.data.text || row.data.date} />
+                <b>{row.data.text || row.data.label}</b>
+                <small>{relative(row.data.date, today)}</small>
+              </button>
+            ))}
           </div>
         </div>
       ))}
-      {!shown.length &&
-        (filter ? <Empty>没有找到照片</Empty> : <Empty click={() => open('upload')}>添加第一张照片</Empty>)}
+      {!count &&
+        (query ? (
+          <button className="empty" onClick={() => setFilter('')}>
+            <X />
+            没有找到照片，清空搜索
+          </button>
+        ) : (
+          <Empty click={() => open('upload')}>添加第一张照片</Empty>
+        ))}
     </section>
   )
 }
@@ -396,9 +433,11 @@ export function Room() {
   const [night, setNight] = useState(() => sessionStorage.getItem('room-light') === 'night')
   const controls = useRef<HTMLDivElement>(null)
   function showControls() {
-    controls.current?.focus({ preventScroll: true })
-    controls.current?.scrollIntoView({
-      block: 'nearest',
+    // On short phones the photo and response cards alone can fill the viewport.
+    const target = controls.current?.querySelector<HTMLElement>('.actions, .end-preview')
+    target?.focus({ preventScroll: true })
+    target?.scrollIntoView({
+      block: 'center',
       behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
     })
   }
@@ -443,6 +482,7 @@ export function Room() {
   const echo = photo && life.echoes.get(photo.id)
   const linked = life.companion(echo)
   const gift = custom ? undefined : echo?.data.gift || (preview || photo ? life.active(action) : undefined)
+  const playingAction = daily || gift ? undefined : action
   const learned = !!gift && !echo
   const from = echo ? echo.memberId : members.find((m) => m.id !== photo?.memberId)?.id
   const pending =
@@ -647,17 +687,17 @@ export function Room() {
         )}
         <Head>{preview ? '习惯预演' : '试试其他动作'}</Head>
         {preview ? (
-          <button className="soft" onClick={() => navigate('room')}>
+          <button className="soft end-preview" onClick={() => navigate('room')}>
             结束预演，回到小屋
           </button>
         ) : (
           <>
-            <div className="actions">
+            <div className="actions" role="group" aria-label="双人动作" tabIndex={-1}>
               {(Object.keys(actions) as Action[]).map((k) => (
                 <button
                   key={k}
-                  aria-pressed={k === action}
-                  className={k === action ? 'selected' : ''}
+                  aria-pressed={k === playingAction}
+                  className={k === playingAction ? 'selected' : ''}
                   onClick={() => play(k)}
                 >
                   {actions[k]}
@@ -718,9 +758,11 @@ const hints: Record<Task, string> = {
 export function Writer(s: Screen) {
   const { session, wishes, photos, notify, open, save, pop, me } = useApp()
   const target = photos.find((r) => r.id === s.id && (!session || r.memberId === me.id))
+  const [revision] = useState(target?.seq)
+  const result = useRef<HTMLTextAreaElement>(null)
   const [task, setTask] = useState<Task>(s.task || 'summary')
   const [text, setText] = useState(s.text || '')
-  const [output, setOutput] = useState('')
+  const [output, setOutput] = useState<string>()
   const [remote, enable] = useState(false)
   const [kind, setKind] = useState('')
   const { busy, run } = useTask()
@@ -732,6 +774,18 @@ export function Writer(s: Screen) {
   }, [session])
   function insert(line: string) {
     setText((t) => (t ? t + '\n' + line : line).slice(0, 4000))
+  }
+  async function copy(value: string) {
+    try {
+      await navigator.clipboard.writeText(value)
+      notify('已复制文案')
+    } catch {
+      // Clipboard access is unavailable on a local Wi-Fi preview over HTTP.
+      if (!result.current) return
+      result.current.focus()
+      result.current.select()
+      notify('无法自动复制，请长按选中的文案复制')
+    }
   }
   function generate(ai: boolean) {
     if (!text.trim()) return
@@ -750,9 +804,11 @@ export function Writer(s: Screen) {
           <button
             key={t}
             className={t === task ? 'selected' : ''}
+            aria-pressed={t === task}
             onClick={() => {
+              if (task === t) return
               setTask(t)
-              setOutput('')
+              setOutput(undefined)
             }}
             disabled={busy}
           >
@@ -771,6 +827,7 @@ export function Writer(s: Screen) {
       <div className="suggestions">
         {task === 'summary' && photos.length > 0 && (
           <button
+            disabled={busy}
             onClick={() =>
               insert(
                 photos
@@ -786,7 +843,7 @@ export function Writer(s: Screen) {
         {(task === 'plan' ? wishes : photos).slice(0, 3).map(
           (p) =>
             p.data.text && (
-              <button key={p.id} onClick={() => insert(p.data.text)}>
+              <button key={p.id} disabled={busy} onClick={() => insert(p.data.text)}>
                 ＋ {p.data.text.slice(0, 16)}
               </button>
             ),
@@ -820,32 +877,35 @@ export function Writer(s: Screen) {
           连接双人空间
         </button>
       )}
-      {output && (
+      {output !== undefined && (
         <>
           <label>
             {kind} · 可编辑
-            <textarea rows={6} value={output} onChange={(e) => setOutput(e.target.value)} />
+            <textarea
+              ref={result}
+              rows={6}
+              value={output}
+              readOnly={busy}
+              onChange={(e) => setOutput(e.target.value)}
+            />
           </label>
-          <button
-            className="soft"
-            onClick={() =>
-              run(async () => {
-                await navigator.clipboard.writeText(output)
-                notify('已复制文案')
-              })
-            }
-          >
+          <button className="soft" disabled={busy || !output.trim()} onClick={() => copy(output)}>
             <Copy />
             复制
           </button>
-          {target && task === 'caption' && (
+          {task === 'caption' && revision !== undefined && revision !== target?.seq && (
+            <small role="alert">照片已更新或删除，请先复制文案，再返回相册核对。</small>
+          )}
+          {target && task === 'caption' && revision === target.seq && (
             <button
               className="primary"
               disabled={busy || !output.trim()}
               onClick={() =>
                 run(async () => {
-                  if (output.length > 500) throw new Error('照片文案最多 500 字，请先精简内容')
-                  await save('photo', { ...target.data, text: output.trim() }, target.id)
+                  if (output.trim().length > 500) throw new Error('照片文案最多 500 字，请先精简内容')
+                  await save('photo', { ...target.data, text: output.trim() }, target.id, {
+                    ifSeq: revision,
+                  })
                   pop()
                   notify('已更新照片文案，保留原动作')
                 })
@@ -856,10 +916,11 @@ export function Writer(s: Screen) {
           )}
           {task === 'plan' && (
             <button
+              disabled={busy || !output.trim()}
               onClick={() =>
-                output.length > 500
+                output.trim().length > 500
                   ? notify('心愿最多 500 字，请先精简计划')
-                  : open('wish', { text: output })
+                  : open('wish', { text: output.trim() })
               }
             >
               添加到心愿单

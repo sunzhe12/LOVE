@@ -79,7 +79,13 @@ export function fromCaption(caption: string) {
   if (/(没有|不想|不再|没在|从不|拒绝|讨厌|不喜欢|不喝|不看|不读|不听|没喝|没看|没读|没听)/.test(caption))
     return
   const set = activityKeys.filter((k) => cues[k].test(caption))
-  if (set.length === 1) return set[0]
+  if (set.length !== 1) return
+  const key = set[0]
+  // Match negation next to the activity, without rejecting unrelated phrases
+  // such as “不忙的时候看书”.
+  const before = caption.slice(0, caption.search(cues[key]))
+  if (/([不没别未](用|必|能|法|去|空|时间|需要)?|来不及)\s*$/.test(before)) return
+  return key
 }
 export type Suggestion = { activity: Activity; dates: string[] }
 export function suggestions(photos: Entry<'photo'>[], owner: string, type: DayType, now: Date) {

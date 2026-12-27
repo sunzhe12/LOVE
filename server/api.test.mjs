@@ -89,6 +89,19 @@ const examples = {
   couple: { date: '2026-01-01' },
 }
 
+test('同一条消息重试时保留版本和顺序，不产生第二次未读，也不能复活已删除的消息', async (t) => {
+  const { api, first } = await setup(t)
+  const other = await api('join', { name: '乙', invite: first.invite })
+  const message = { kind: 'message', id: 'retry-chat', data: examples.message }
+  const original = await api('record', message, first.token)
+  const reply = await api('record', { ...message, id: 'other' }, other.token)
+  assert.deepEqual(await api('record', message, first.token), original)
+  assert.deepEqual((await api('sync?after=' + reply.seq, undefined, other.token)).records, [])
+  await api('record', message, other.token, 403)
+  await api('record', { kind: 'message', id: message.id, deleted: true }, first.token)
+  await api('record', message, first.token, 409)
+})
+
 const photo = (id) => ({ id, kind: 'photo', data: examples.photo })
 const echo = (id, photoId, companionId = '') => ({
   id,

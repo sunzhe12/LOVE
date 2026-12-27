@@ -103,6 +103,7 @@ export async function request<T>(
   base = session?.base ?? defaultBase,
 ): Promise<T> {
   let result: Response
+  let value
   const controller = new AbortController()
   const timeout = setTimeout(() => controller.abort(), path === 'ai' ? 65000 : 18000)
   try {
@@ -120,12 +121,14 @@ export async function request<T>(
       cache: 'no-store',
       redirect: 'error',
     })
+    value = await result.json().catch(() => null)
+    if (controller.signal.aborted) throw controller.signal.reason
   } catch {
+    if (controller.signal.aborted) throw new Error('请求超时，请稍后重试')
     throw new Error('连接失败，请检查网络和服务地址')
   } finally {
     clearTimeout(timeout)
   }
-  const value = await result.json().catch(() => null)
   if (!value) throw new Error('服务暂不可用，请检查地址')
   if (!result.ok) throw new RequestError(value.code, value.error || '请求失败')
   return value
@@ -136,8 +139,14 @@ export function merge(current: Entry[], rows: Entry[]) {
   return [...values.values()]
 }
 type WriteOptions = { createOnly?: boolean; createdAt?: number; ifSeq?: number; expectedPins?: PinSnapshot }
-async function writeLocal(changes: Entry[], options: WriteOptions = {}) {
+async function writeLocal(inputRows: Entry[] | 'clear-samples', options: WriteOptions = {}) {
   const tx = (await db).transaction('local', 'readwrite')
+  // Another tab may have turned a sample into a personal record while this tab was open.
+  const snapshot: Entry[] | undefined = inputRows === 'clear-samples' ? await tx.store.getAll() : undefined
+  const changes =
+    inputRows === 'clear-samples'
+      ? (snapshot ?? []).filter((r) => r.sample).map((r) => ({ ...r, deleted: true }))
+      : inputRows
   const related = changes.some(
     (x) => ['pin', 'habit', 'echo'].includes(x.kind) || (x.deleted && x.kind === 'photo'),
   )
@@ -153,10 +162,16 @@ async function writeLocal(changes: Entry[], options: WriteOptions = {}) {
         return [prev]
       throw new RequestError('CONFLICT', '同一照片的内容已变化，请刷新后核对')
     }
-    if (options.ifSeq !== undefined && options.ifSeq !== (prev?.seq ?? 0))
+    // Sample IDs have version zero, but must not be recreated after another tab cleared them.
+    if (
+      options.ifSeq !== undefined &&
+      (options.ifSeq !== (prev?.seq ?? 0) || (!prev && input.id.startsWith('sample-')))
+    )
       throw new RequestError('CONFLICT', '这条记录已经更新，请刷新后重试')
   }
-  const result = related ? localChanges(await tx.store.getAll(), changes, options.expectedPins) : changes
+  const result = related
+    ? localChanges(snapshot ?? (await tx.store.getAll()), changes, options.expectedPins)
+    : changes
   for (const r of result) {
     if (r.deleted) await tx.store.delete(r.id)
     else await tx.store.put(r)
@@ -176,12 +191,14 @@ function useStore() {
   const [connection, setConnection] = useState<'offline' | 'connected' | 'loading'>('loading')
   const [tab, setTab] = useState<Tab>('home')
   const [stack, setStack] = useState<Screen[]>(() =>
-    !session && (trial || startInvite) ? [{ panel: 'pair', invite: startInvite }] : [],
+    !session && (trial || startInvite !== undefined) ? [{ panel: 'pair', invite: startInvite }] : [],
   )
   const refreshNow = useRef<() => Promise<void>>(async () => {})
   const [lastSync, synced] = useState<number>()
-  const [chatDraft, setChatDraft] = useState('')
-  const [roomVersion, newRoomView] = useState(0)
+  const [chatDraft, updateDraft] = useState('')
+  const [sending, setSending] = useState(false)
+  const outgoing = useRef<{ id: string; text: string; createdAt: number; busy: boolean } | null>(null)
+  const [viewVersion, newView] = useState(0)
   const [roomId, setRoomId] = useState('')
   const [lesson, setLesson] = useState<Action>()
   const [toast, setToast] = useState('')
@@ -214,17 +231,18 @@ function useStore() {
     timer.current = window.setTimeout(() => setToast(''), 3200)
   }
   function pop() {
-    setStack((old) => old.slice(0, -1))
+    // A slow save may finish after its sheet was closed and a different one opened.
+    setStack((old) => (old.at(-1) === stack.at(-1) ? old.slice(0, -1) : old))
   }
   function returnWithPhoto(id: string) {
     setStack((old) =>
-      old.at(-1)?.returnToEcho && old.at(-2)?.panel === 'echo'
+      old.at(-1) === stack.at(-1) && old.at(-1)?.returnToEcho && old.at(-2)?.panel === 'echo'
         ? [...old.slice(0, -2), { ...old[old.length - 2], companion: id }]
         : old,
     )
   }
   function dismiss() {
-    setStack([])
+    setStack((old) => (old.at(-1) === stack.at(-1) ? [] : old))
   }
   function open(panel: Panel, options: Omit<Screen, 'panel'> = {}) {
     setStack((old) => {
@@ -235,7 +253,7 @@ function useStore() {
     })
   }
   function navigate(target: Tab, id = '', preview?: Action) {
-    if (target === 'room') newRoomView((v) => v + 1)
+    if (target === 'room' || (target === 'album' && id)) newView((v) => v + 1)
     setStack([])
     setTab(target)
     setRoomId(id)
@@ -264,9 +282,12 @@ function useStore() {
     setSeen(Number(localStorage.getItem('seen-' + (next?.roomId || 'local')) || 0))
   }
   useEffect(() => {
+    if (session && startInvite !== undefined) notify('你已连接一个空间，当前配对未改变')
+  }, [])
+  useEffect(() => {
     function handleInvite() {
       const invite = readEntry()
-      if (!invite) return
+      if (invite === undefined) return
       if (session) {
         notify('你已连接一个空间，当前配对未改变')
         return
@@ -277,7 +298,7 @@ function useStore() {
     return () => window.removeEventListener('hashchange', handleInvite)
   }, [session?.token])
   function ticket(invite: { invite: string; expiresAt: number }) {
-    if (!session) return
+    if (!session || active.current !== session.token) return
     const updated = { ...session, ...invite }
     localStorage.setItem('session', JSON.stringify(updated))
     setSession(updated)
@@ -313,6 +334,21 @@ function useStore() {
           cursor = changes.cursor
           setRoutineSupport(changes.routines === true)
           if (changes.records.length) {
+            // A sync can acknowledge a message even if the POST response was lost.
+            const pending = outgoing.current
+            if (
+              pending &&
+              changes.records.some(
+                (r) =>
+                  r.kind === 'message' &&
+                  r.id === pending.id &&
+                  r.memberId === session?.memberId &&
+                  r.data.text === pending.text,
+              )
+            ) {
+              if (!pending.busy) notify('已同步，消息已发送')
+              setChatDraft('')
+            }
             removeObsoleteDrafts(changes.records)
             setAll((old) => merge(old, changes.records))
           }
@@ -329,8 +365,10 @@ function useStore() {
               return paired
             })
           }
-          setReady(true)
-          if (!changes.hasMore) break
+          if (!changes.hasMore) {
+            setReady(true)
+            break
+          }
         }
       } catch (e) {
         if (stop) return
@@ -338,7 +376,7 @@ function useStore() {
           auth(null)
           notify('双人空间已解散或登录已失效，已回到本机空间')
         } else {
-          setReady(true)
+          // Keep previously synced data, but don't present a cold start as an empty room.
           setConnection('offline')
         }
       } finally {
@@ -375,16 +413,47 @@ function useStore() {
   const wishes = byKind('wish').sort((a, b) => Number(a.data.done) - Number(b.data.done))
   const start = byKind('couple')[0]?.data.date
   const messages = byKind('message')
+  // Paired devices may disagree about the time. Keep both histories in server order.
+  if (session) messages.sort((a, b) => b.seq - a.seq)
   const unread = messages.filter((x) => x.memberId !== myId && x.updatedAt > seen).length
-  useEffect(() => {
-    if (tab === 'chat' && messages.length) {
-      const n = Math.max(...messages.map((m) => m.updatedAt))
-      if (n > seen) {
-        localStorage.setItem('seen-' + (session?.roomId || 'local'), String(n))
-        setSeen(n)
-      }
+  function markChatRead() {
+    if (document.hidden || stack.length || !unread) return
+    const latest = messages.reduce(
+      (value, item) => (item.memberId === myId ? value : Math.max(item.updatedAt, value)),
+      seen,
+    )
+    localStorage.setItem('seen-' + (session?.roomId || 'local'), String(latest))
+    setSeen(latest)
+  }
+  function setChatDraft(value: string) {
+    if (outgoing.current && outgoing.current.text !== value.trim()) {
+      outgoing.current = null
+      setSending(false)
     }
-  }, [tab, messages.length, session?.roomId, seen])
+    updateDraft(value)
+  }
+  async function sendMessage() {
+    const text = chatDraft.trim()
+    if (!text || outgoing.current?.busy) return
+    if (session && connection === 'offline') {
+      notify('尚未发送，恢复网络后可再次发送')
+      return
+    }
+    // Retry the same intent with its original ID. Editing the draft starts a new intent.
+    const attempt = outgoing.current ?? { id: uid(), text, createdAt: Date.now(), busy: false }
+    outgoing.current = attempt
+    attempt.busy = true
+    setSending(true)
+    try {
+      await save('message', { text }, attempt.id, { createdAt: attempt.createdAt })
+      if (outgoing.current === attempt) setChatDraft('')
+    } catch (e) {
+      if (outgoing.current !== attempt) return
+      attempt.busy = false
+      setSending(false)
+      notify(e instanceof RequestError ? e.message : '发送未确认，已保留文字，可再次发送')
+    }
+  }
   async function write(row: Entry, options: WriteOptions = {}) {
     if (!ready) throw new Error('请等空间加载完成')
     if (session) {
@@ -454,13 +523,16 @@ function useStore() {
   }
   async function clearSamples() {
     if (session) return
-    const changes = await writeLocal(rows.filter((r) => r.sample).map((r) => ({ ...r, deleted: true })))
+    const changes = await writeLocal('clear-samples')
     removeObsoleteDrafts(changes)
-    if (!active.current) setAll((old) => merge(old, changes))
+    const remaining = await loadLocal()
+    if (!active.current) setAll(remaining)
   }
   async function profile(name: string, partner: string, avatars: number) {
-    if (session) await request('profile', { name }, session)
-    else {
+    if (session) {
+      await request('profile', { name }, session)
+      if (active.current !== session.token) return
+    } else {
       localStorage.setItem('myName', myId === 'me' ? name : partner)
       localStorage.setItem('theirName', myId === 'me' ? partner : name)
     }
@@ -484,6 +556,9 @@ function useStore() {
     refresh: () => refreshNow.current(),
     chatDraft,
     setChatDraft,
+    sendMessage,
+    sending,
+    markChatRead,
     ready,
     members,
     me,
@@ -519,7 +594,7 @@ function useStore() {
     returnWithPhoto,
     roomId,
     lesson,
-    roomVersion,
+    viewVersion,
     toast,
     notify,
   }

@@ -44,6 +44,8 @@ test('重启后重试保留新建照片的编号、创建时间和动作，编�
   draft.attempt = { action: 'walk', label: '照片描述 · 散步', room: false }
   const result = submission(draft)
   assert.deepEqual(submission(structuredClone(draft)), result)
+  draft.attempt.marker = 'local-only'
+  assert.deepEqual(submission(draft), result, '新版本的草稿标记不会随请求上传，也不改变旧草稿语义')
   assert.deepEqual(result.options, { createOnly: true, createdAt: 123 })
   assert.equal(result.id, 'one')
   assert.equal(result.data.text, '散步')

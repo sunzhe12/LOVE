@@ -7,6 +7,10 @@ test('不跨时区的天数和纪念日计算', () => {
   const reminder = { yearly: true, date: '2024-02-29' }
   assert.equal(until(reminder, '2025-02-28'), 0)
   assert.equal(until(reminder, '2027-03-01'), 365)
+  assert.equal(until(reminder, '2028-02-28'), 1)
+  assert.equal(until(reminder, '2028-02-29'), 0)
+  assert.equal(until(reminder, '2100-02-28'), 0)
+  assert.equal(until(reminder, '2400-02-28'), 1)
   assert.equal(until({ ...reminder, yearly: false }, '2024-03-01'), -1)
   assert.equal(until({ ...reminder, date: '2027-02-01' }, '2025-02-01'), 730)
 })

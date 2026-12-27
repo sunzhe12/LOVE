@@ -21,6 +21,8 @@ export async function setup(opts = {}) {
   const errors = []
   async function page(width = 390, height = 844, dpr = 1, onWebkit = false) {
     const target = await (onWebkit && secondary ? secondary : browser).newPage({
+      // Route-based failure tests need direct network requests on WebKit.
+      serviceWorkers: opts.serviceWorkers ?? 'allow',
       viewport: { width, height },
       isMobile: width < 800,
       hasTouch: width < 800,

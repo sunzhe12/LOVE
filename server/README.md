@@ -69,6 +69,8 @@ node --test server/*.test.mjs
 | habit | `{action,gift,state}`，state 为 `yes` 或 `no` | 选择者本人 |
 | pin | `{spot,photoId}`，spot 为 `table`、`shelf` 或 `wall`。自动摆放时传 `photoId: ""` | 双方 |
 
+聊天发送后如果响应丢失，原样重试应复用同一条消息的 `id` 和完整 `data`，包括首次生成的 `createdAt`。服务端对同一作者、同一编号、相同内容的消息返回原记录，保留 `seq` 和 `updatedAt`。删除后重试不会恢复原消息。聊天页按服务端记录顺序显示，避免两部手机的时钟偏差打乱对话。
+
 除消息和回应外 text 最长 500。日期使用存在的 `YYYY-MM-DD`。照片以 JPEG、PNG 或 WebP 的 Base64 Data URL 内嵌。接口检查类型、编码和文件头，不会重新解码图像。动作支持 `hug`、`dance`、`picnic`、`walk`、`photo`、`rest`。礼物支持 `tea`、`flower`、`star`。单条请求最大 3 MiB，含 Base64 膨胀和 JSON。服务不提供经期记录类型。
 
 ### V0.2 照片、摆设和习惯
