@@ -1,0 +1,248 @@
+import { createRoot } from 'react-dom/client'
+import { App as NativeApp } from '@capacitor/app'
+import { Capacitor } from '@capacitor/core'
+import { useEffect, useRef, type ReactNode } from 'react'
+import {
+  House,
+  MessageCircle,
+  Images,
+  Armchair,
+  UsersRound,
+  Plus,
+  Bell,
+  X,
+  ChevronLeft,
+} from 'lucide-react'
+import { Provider, useApp, type Tab, type Panel, type Screen } from './lib/store'
+import { Home, History, EditRecord, Mood, RecordMenu, Notices } from './Home'
+import { Chat, Album, PhotoDetail, Room, Writer } from './Moments'
+import { Upload } from './Upload'
+import { RoutineEditor } from './Routines'
+import { Settings, Account } from './Settings'
+import Cycle from './Cycle'
+import { LifePanel } from './Life'
+import './style.css'
+import './life.css'
+import './mobile.css'
+import './design.css'
+import './routines.css'
+import { useMobileViewport, usePhoneBack } from './lib/mobile'
+
+const pages = [
+  ['home', '首页', House],
+  ['chat', '聊天', MessageCircle],
+  ['album', '相册', Images],
+  ['room', '小屋', Armchair],
+  ['us', '我们', UsersRound],
+] as const
+const titles: Record<Panel, string> = {
+  echo: '送个回应',
+  place: '布置小屋',
+  habits: '我们的小习惯',
+  routine: '日常作息',
+  keepsakes: '回忆架',
+  look: '角色换装',
+  add: '记录这一刻',
+  moods: '心情日记',
+  mood: '分享心情',
+  dates: '纪念日',
+  date: '添加纪念日',
+  wishes: '心愿单',
+  wish: '添加心愿',
+  cycle: '生理期',
+  upload: '记录照片',
+  detail: '照片详情',
+  writer: 'AI 灵感',
+  pair: '双人空间',
+  profile: '编辑资料',
+  start: '在一起的日子',
+  notice: '消息与提醒',
+  privacy: '隐私与数据',
+  leave: '解散双人空间',
+  clear: '清除示例',
+  message: '消息详情',
+}
+function contents(s: Screen) {
+  switch (s.panel) {
+    case 'routine':
+      return <RoutineEditor {...s} />
+    case 'place':
+    case 'echo':
+    case 'habits':
+    case 'keepsakes':
+    case 'look':
+      return <LifePanel {...s} />
+    case 'add':
+      return <RecordMenu />
+    case 'wishes':
+    case 'dates':
+    case 'moods':
+      return <History panel={s.panel} />
+    case 'wish':
+    case 'date':
+    case 'start':
+      return <EditRecord {...s} />
+    case 'mood':
+      return <Mood />
+    case 'notice':
+      return <Notices />
+    case 'cycle':
+      return <Cycle />
+    case 'upload':
+      return <Upload {...s} />
+    case 'detail':
+      return <PhotoDetail id={s.id} />
+    case 'writer':
+      return <Writer {...s} />
+    default:
+      return <Account {...s} />
+  }
+}
+function Sheet({
+  s,
+  child,
+  top,
+  children,
+}: {
+  s: Screen
+  child: boolean
+  top: boolean
+  children: ReactNode
+}) {
+  const { pop, dismiss } = useApp()
+  const body = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (top) body.current?.focus({ preventScroll: true })
+  }, [top])
+  const title =
+    s.id && ['date', 'wish', 'upload'].includes(s.panel)
+      ? '编辑' + ({ date: '纪念日', wish: '心愿', upload: '照片' } as Record<string, string>)[s.panel]
+      : titles[s.panel]
+  return (
+    <div
+      className="veil"
+      hidden={!top}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) pop()
+      }}
+    >
+      <section
+        data-sheet={s.panel}
+        role="dialog"
+        tabIndex={-1}
+        aria-modal="true"
+        aria-label={title}
+        ref={body}
+        className="sheet"
+      >
+        <div className="sheet-top">
+          {child && (
+            <button className="icon" aria-label="返回" onClick={pop}>
+              <ChevronLeft />
+            </button>
+          )}
+          <h2>{title}</h2>
+          <button aria-label="关闭" className="icon" onClick={dismiss}>
+            <X />
+          </button>
+        </div>
+        <div className="sheet-body">{children}</div>
+      </section>
+    </div>
+  )
+}
+function App() {
+  useMobileViewport()
+  usePhoneBack()
+  const { ready, tab, navigate, stack, open, pop, unread, session, connection, toast, roomVersion } =
+    useApp()
+  const overlay = stack.length > 0
+  useEffect(() => {
+    document.body.classList.toggle('locked', overlay)
+    const esc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && overlay) pop()
+    }
+    window.addEventListener('keydown', esc)
+    return () => window.removeEventListener('keydown', esc)
+  }, [overlay])
+  useEffect(() => {
+    if (Capacitor.getPlatform() !== 'android') return
+    const listener = NativeApp.addListener('backButton', () => {
+      if (overlay) pop()
+      else if (tab !== 'home') navigate('home')
+      else void NativeApp.minimizeApp()
+    })
+    return () => {
+      void listener.then((handle) => handle.remove())
+    }
+  }, [tab, overlay])
+  const page: Record<Tab, ReactNode> = {
+    home: <Home />,
+    chat: <Chat />,
+    album: <Album />,
+    room: <Room key={roomVersion} />,
+    us: <Settings />,
+  }
+  return (
+    <>
+      <div className={'app ' + tab + '-page'} inert={overlay}>
+        <header>
+          <div className="shell bar">
+            <button className="brand" onClick={() => navigate('home')}>
+              <img src="/mark.svg" alt="" />
+              恋屿
+            </button>
+            <nav aria-label="主要功能">
+              {pages.map(([key, label, Icon]) => (
+                <button
+                  key={key}
+                  className={tab === key ? 'active' : ''}
+                  aria-current={tab === key ? 'page' : undefined}
+                  onClick={() => navigate(key)}
+                >
+                  <Icon strokeWidth={tab === key ? 2.15 : 1.8} />
+                  {label}
+                  {key === 'chat' && unread > 0 && <i />}
+                </button>
+              ))}
+            </nav>
+            <div className="tools">
+              <button className="icon" aria-label="消息与提醒" onClick={() => open('notice')}>
+                <Bell />
+                {!!unread && <i />}
+              </button>
+              <button className="primary" aria-label="记录" disabled={!ready} onClick={() => open('add')}>
+                <Plus />
+                <span>记录</span>
+              </button>
+            </div>
+          </div>
+        </header>
+        {session && connection === 'offline' && (
+          <button className="offline" onClick={() => open('pair')}>
+            连接中断，正在重试 · 查看连接
+          </button>
+        )}
+        <main className="shell">{ready ? page[tab] : <div className="empty">正在打开恋屿…</div>}</main>
+      </div>
+      {stack.map((s, i) => (
+        <Sheet key={i + s.panel} s={s} child={i > 0} top={i === stack.length - 1}>
+          {contents(s)}
+        </Sheet>
+      ))}
+      {toast && (
+        <div className="toast" role="status">
+          {toast}
+        </div>
+      )}
+    </>
+  )
+}
+createRoot(document.getElementById('root')!).render(
+  <Provider>
+    <App />
+  </Provider>,
+)
+if (import.meta.env.PROD && !Capacitor.isNativePlatform() && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}))
+}

@@ -1,0 +1,235 @@
+/* The postcard belongs beside the hero on larger screens and directly below it on phones. */
+.parallel {
+  background: white;
+  padding: calc(var(--pad) * 0.8) var(--pad);
+  display: flex;
+  gap: 12px;
+  flex-direction: column;
+  justify-content: center;
+  flex: 1;
+}
+.postcard {
+  width: 100%;
+  gap: 16px;
+  justify-content: flex-start;
+  text-align: left;
+}
+.postcard .grow {
+  gap: 5px;
+}
+.postcard em {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  font-style: normal;
+  color: var(--warm);
+  font-weight: 550;
+}
+.postcard em svg {
+  width: 15px;
+  height: 15px;
+}
+.postcard b,
+.focus-photo b,
+.showing b,
+.slot-choice small,
+.collection b,
+.compact-post b,
+.reverse-link b,
+.reply .line b {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: 1.48;
+}
+.postcard small,
+.focus-photo small,
+.habit-status small,
+.switch-person {
+  overflow-wrap: anywhere;
+}
+.life-detail,
+.habit-note,
+.habit-status,
+.reply {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.explain {
+  display: block;
+  margin-top: 4px;
+}
+.line img,
+.role-icon,
+.evidence img {
+  width: 50px;
+  height: 50px;
+  border-radius: 12px;
+  flex: none;
+}
+.line img.miniature,
+.life-grid img.miniature {
+  mix-blend-mode: multiply;
+  object-fit: contain;
+}
+.line img.miniature {
+  width: 46px;
+  height: 46px;
+}
+.role-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+}
+.life-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.life-grid button {
+  border: 1px solid var(--line);
+  background: #f6f5f2;
+  border-radius: 17px;
+  padding: 9px 2px 11px;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 14px;
+}
+.life-grid button[aria-pressed='true'] {
+  box-shadow: 0 0 0 1px var(--accent);
+  border-color: var(--accent);
+  background: var(--surface);
+  color: var(--warm);
+}
+.life-grid img {
+  width: 62px;
+  height: 62px;
+}
+.reply,
+.habit-note,
+.slot-choice,
+.showing {
+  background: #f6f5f2;
+  padding: 13px;
+  border-radius: 17px;
+}
+.reply .line {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+.reply b {
+  white-space: pre-wrap;
+}
+.slot-choice {
+  background: var(--paper);
+}
+.collection .line {
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+}
+.habit-tabs.actions {
+  margin-bottom: 0;
+}
+.habit-tabs button svg {
+  width: 15px;
+  height: 15px;
+  color: var(--warm);
+}
+.habit-note,
+.habit-status {
+  gap: 6px;
+}
+.habit-note {
+  background: #f1f8f5;
+}
+.habit-note b {
+  color: #397660;
+}
+.evidence {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+.evidence img {
+  height: 44px;
+  width: 44px;
+}
+.swatches {
+  display: flex;
+  justify-content: space-around;
+  gap: 4px;
+}
+.swatches button {
+  flex-direction: column;
+  font-size: 13px;
+  padding: 4px;
+}
+.swatches span {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: white;
+}
+.swatches button[aria-pressed='true'] span {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.room-layout .controls {
+  gap: 13px;
+}
+.controls .showing {
+  padding: 9px 12px;
+}
+.controls .actions {
+  margin-bottom: 0;
+}
+.room-layout .switch-person,
+.switch-person {
+  color: var(--muted);
+  font-size: 13px;
+  min-height: 36px;
+}
+.switch-person svg {
+  width: 16px;
+}
+@media (max-width: 830px) {
+  .dashboard > .shortcuts {
+    order: 3;
+  }
+  .dashboard .parallel {
+    order: 2;
+    gap: 7px;
+    padding: 12px var(--pad) 17px;
+  }
+  .prints {
+    max-width: 134px;
+  }
+  .room-layout .controls {
+    gap: 11px;
+  }
+}
+@media (max-width: 360px) {
+  .postcard {
+    gap: 10px;
+  }
+  .life-grid {
+    gap: 7px;
+  }
+  .life-grid img {
+    height: 51px;
+    width: 51px;
+  }
+  .postcard .grow b {
+    font-size: 14px;
+  }
+  .swatches span {
+    width: 33px;
+    height: 33px;
+  }
+}

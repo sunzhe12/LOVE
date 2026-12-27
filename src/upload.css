@@ -1,0 +1,89 @@
+.upload.flow {
+  gap: 13px;
+}
+.upload-frame {
+  position: relative;
+  background: var(--paper);
+  overflow: hidden;
+  border-radius: 18px;
+}
+.upload-frame img {
+  width: 100%;
+  height: clamp(130px, 25dvh, 230px);
+  object-fit: contain;
+}
+.upload-frame small {
+  position: absolute;
+  right: 10px;
+  bottom: 8px;
+  color: #fff;
+  background: #382c33ac;
+  padding: 3px 10px;
+  border-radius: 20px;
+  font-size: 12px;
+}
+.upload-source,
+.upload-options {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.upload-source button {
+  flex-direction: column;
+  background: var(--paper);
+  min-height: 72px;
+  font-size: 14px;
+  color: var(--ink);
+  border-radius: 16px;
+}
+.upload-source svg {
+  color: var(--warm);
+  height: 23px;
+  width: 23px;
+}
+.upload-options {
+  grid-template-columns: 1fr 1fr;
+}
+.upload-options label {
+  min-width: 0;
+}
+.upload-options :is(input[type='date'], select) {
+  padding: 10px 7px;
+  min-width: 0;
+  min-height: 46px;
+}
+.upload-cache {
+  display: flex;
+  background: var(--paper);
+  align-items: center;
+  justify-content: space-between;
+  border-radius: 14px;
+  padding: 0 10px;
+  gap: 8px;
+  font-size: 13px;
+}
+.upload-cache button {
+  color: var(--warm);
+  font-weight: 550;
+  min-height: 44px;
+  flex: none;
+}
+.upload-cache button svg {
+  width: 15px;
+}
+.upload .upload-caution {
+  border-radius: 12px;
+  background: #fff4e7;
+  color: #884629;
+  font-size: 14px;
+  padding: 8px 12px;
+  overflow-wrap: anywhere;
+}
+.upload .upload-submit button {
+  white-space: normal;
+}
+@media (max-width: 359px) {
+  .upload-options {
+    grid-template-columns: 1fr;
+  }
+}

@@ -1,0 +1,11 @@
+Google MobileNet V1 0.50, 224 px, image classification, TF.js revision 2.
+Google / The TensorFlow Authors, Apache License 2.0. See LICENSE.
+https://www.kaggle.com/models/google/mobilenet-v1/TfJs/050-224-classification/2
+
+Unmodified files from the published archive:
+model.json
+group1-shard1of2.bin
+group1-shard2of2.bin
+
+The mapping from image classes to animated actions is specific to this app.
+Google does not sponsor or endorse the app or its matching results.

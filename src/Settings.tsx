@@ -1,0 +1,681 @@
+import { useEffect, useState } from 'react'
+import { Capacitor } from '@capacitor/core'
+import {
+  CalendarDays,
+  Check,
+  ChevronRight,
+  Copy,
+  Droplet,
+  Heart,
+  HeartHandshake,
+  Link2,
+  ListChecks,
+  LockKeyhole,
+  PencilLine,
+  RefreshCw,
+  ShieldCheck,
+  Smile,
+  Sparkles,
+  Trash2,
+} from 'lucide-react'
+import { Avatar, Delete, Empty } from './Home'
+import { avatarSet, avatarSets } from './lib/avatars'
+import { diff, iso, stamp, time } from './lib/model'
+import { defaultBase, request, useApp, useTask, type Screen, type Session } from './lib/store'
+import { trial, trialPermission, invitationLink } from './lib/entry'
+import './settings.css'
+
+export function Settings() {
+  const { me, other, open, session, connection, start, today, dates, wishes, moods, rows } = useApp()
+  const hasSamples = !session && rows.some((row) => row.sample)
+  const status = !session
+    ? '本机空间'
+    : connection === 'offline'
+      ? '正在重连'
+      : other.id
+        ? '已配对'
+        : '等待另一半'
+  const items = [
+    ['dates', CalendarDays, '纪念日', dates.length + ' 个'],
+    [
+      'wishes',
+      ListChecks,
+      '心愿单',
+      '已完成 ' + wishes.filter((w) => w.data.done).length + ' / ' + wishes.length,
+    ],
+    ['moods', Smile, '心情日记', moods.length + ' 条'],
+    ['cycle', Droplet, '生理期', '仅本机'],
+    ['writer', Sparkles, 'AI 灵感', '总结与文案'],
+  ] as const
+  return (
+    <div className="us-layout">
+      <section className="card us-portrait">
+        <div className="us-top">
+          <span className={'us-state' + (session && connection === 'connected' ? ' online' : '')}>
+            {status}
+          </span>
+          <button onClick={() => open('profile')}>
+            <PencilLine size={15} />
+            编辑资料
+          </button>
+        </div>
+        <div className="us-people">
+          <button onClick={() => open('profile')}>
+            <Avatar id={me.id} />
+            <b>{me.name}</b>
+          </button>
+          <Heart aria-hidden fill="currentColor" />
+          <button onClick={() => open(session ? 'pair' : 'profile')}>
+            <Avatar id={other.id} />
+            <b>{other.id ? other.name : '邀请加入'}</b>
+          </button>
+        </div>
+        <button className="us-since" onClick={() => open('start')}>
+          {start ? (
+            <span>
+              在一起 <strong>{Math.max(0, diff(today, start))}</strong> 天
+            </span>
+          ) : (
+            <span>设置恋爱开始日期</span>
+          )}
+          <small>
+            {start && start.replaceAll('-', '.')}
+            <ChevronRight size={15} />
+          </small>
+        </button>
+        <button className="primary" onClick={() => open('pair')}>
+          <HeartHandshake />
+          {!session ? '邀请另一半' : other.id ? '管理双人空间' : '查看邀请码'}
+        </button>
+      </section>
+      <section className="card us-list">
+        <div className="head">
+          <h2>我们的记录</h2>
+        </div>
+        {items.map(([panel, Icon, title, hint]) => (
+          <button key={panel} onClick={() => open(panel)}>
+            <span className={'us-badge us-' + panel}>
+              <Icon size={19} />
+            </span>
+            {title}
+            <small>
+              {panel === 'cycle' && <LockKeyhole size={12} />}
+              {hint}
+            </small>
+            <ChevronRight />
+          </button>
+        ))}
+      </section>
+      <section className="card us-list us-options">
+        <button onClick={() => open('privacy')}>
+          <ShieldCheck />
+          隐私与数据
+          <ChevronRight />
+        </button>
+        {hasSamples && (
+          <button onClick={() => open('clear')}>
+            <Trash2 />
+            清除示例<small>保留个人记录</small>
+            <ChevronRight />
+          </button>
+        )}
+      </section>
+    </div>
+  )
+}
+
+function Profile() {
+  const { me, other, session, avatarPair, profile, pop, notify } = useApp()
+  const [name, setName] = useState(me.name)
+  const [partner, setPartner] = useState(other.name)
+  const [avatars, setAvatars] = useState(avatarPair)
+  const { run, busy } = useTask()
+  return (
+    <form
+      className="flow"
+      onSubmit={(e) => {
+        e.preventDefault()
+        void run(async () => {
+          await profile(name.trim(), partner.trim(), avatars)
+          pop()
+          notify('资料已更新')
+        })
+      }}
+    >
+      <label>
+        我的昵称
+        <input maxLength={32} required value={name} onChange={(e) => setName(e.target.value)} />
+      </label>
+      {!session && (
+        <label>
+          另一半的昵称
+          <input maxLength={32} required value={partner} onChange={(e) => setPartner(e.target.value)} />
+        </label>
+      )}
+      <div>
+        <h3>成对头像</h3>
+        <div className="us-avatar-options">
+          {avatarSets.map(({ key, title, src }) => (
+            <button
+              key={title}
+              type="button"
+              aria-pressed={avatars === key}
+              onClick={() => setAvatars(key)}
+            >
+              <span>
+                <img src={src[0]} alt="" />
+                <img src={src[1]} alt="" />
+              </span>
+              {title}
+              {avatars === key && <Check size={14} />}
+            </button>
+          ))}
+        </div>
+      </div>
+      <p>
+        {session
+          ? '对方会看到你更新的昵称，头像样式仅在此设备生效。'
+          : '本机空间的昵称和头像保存在当前设备。'}
+      </p>
+      <button className="primary" disabled={busy || !name.trim() || (!session && !partner.trim())}>
+        保存
+      </button>
+    </form>
+  )
+}
+
+function serviceBase(input: string) {
+  const value = input.trim()
+  if (!value) {
+    if (Capacitor.isNativePlatform()) throw new Error('请先填写双人空间的 HTTPS 服务地址')
+    return ''
+  }
+  const invalid = new Error('请输入 HTTPS 服务域名，例如 https://love.example.org')
+  let url: URL
+  try {
+    url = new URL(value)
+  } catch {
+    throw invalid
+  }
+  const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+  if (
+    (url.protocol !== 'https:' && !(loopback && url.protocol === 'http:')) ||
+    url.username ||
+    url.password ||
+    url.pathname !== '/' ||
+    url.search ||
+    url.hash
+  )
+    throw invalid
+  return url.origin
+}
+
+function Connect({ prefill = '' }: { prefill?: string }) {
+  const { me, auth, open, notify, avatarPair } = useApp()
+  const faces = avatarSet(avatarPair).src
+  const [joining, setJoining] = useState(!!prefill || (trial && !trialPermission()))
+  const [name, setName] = useState(trial || prefill ? '' : me.name)
+  const [invite, setInvite] = useState(prefill)
+  const [endpoint, setEndpoint] = useState(prefill ? '' : defaultBase)
+  const { run, busy } = useTask()
+  const code = invite.replace(/[\s-]/g, '').toUpperCase()
+  const needsAddress = Capacitor.isNativePlatform() && !defaultBase
+  return (
+    <form
+      className="flow"
+      onSubmit={(e) => {
+        e.preventDefault()
+        void run(async () => {
+          if (joining && !/^[A-HJ-NP-Z2-9]{16}$/.test(code)) throw new Error('请核对 16 位邀请码')
+          const base = serviceBase(endpoint)
+          const input = { name: name.trim(), ...(joining ? { invite: code } : {}) }
+          const result = await request<Omit<Session, 'base'>>(
+            joining ? 'join' : 'create',
+            input,
+            null,
+            base,
+          )
+          if (!result.token || !result.roomId || !result.memberId)
+            throw new Error('服务响应异常，请核对地址')
+          auth({ ...result, base })
+          if (joining) notify('已加入双人空间')
+          else open('pair')
+        })
+      }}
+    >
+      {(trial || prefill) && (
+        <div className="trial-hero">
+          <div className="paired-faces">
+            <img src={faces[0]} alt="" />
+            <Heart fill="currentColor" />
+            <img src={faces[1]} alt="" />
+          </div>
+          <h2>{joining ? '加入你们的小屋' : '一起住进恋屿'}</h2>
+          <span>
+            {joining
+              ? prefill
+                ? '邀请码已填好，取个昵称就能加入'
+                : '输入第一台手机显示的邀请码'
+              : '创建后，让另一半扫你屏幕上的二维码'}
+          </span>
+        </div>
+      )}
+      {(!trial || !!trialPermission()) && (
+        <div className="segments">
+          {['创建空间', '加入空间'].map((label, i) => (
+            <button
+              key={label}
+              type="button"
+              disabled={busy}
+              aria-pressed={joining === !!i}
+              className={joining === !!i ? 'selected' : ''}
+              onClick={() => setJoining(!!i)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+      {!trial && !prefill && (
+        <p className="us-note">
+          {joining
+            ? '请使用另一半发来的邀请码，两台设备需连接同一个服务。'
+            : '创建一个空白空间，获得邀请码后私下发给另一半。'}
+          本机示例和个人记录会留在此设备，不会自动上传。
+        </p>
+      )}
+      <label>
+        我的昵称
+        <input
+          placeholder="你希望对方怎么称呼你？"
+          enterKeyHint={joining && !invite ? 'next' : 'done'}
+          autoComplete="nickname"
+          required
+          maxLength={32}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+        />
+      </label>
+      {joining && (
+        <label>
+          邀请码
+          <input
+            autoComplete="off"
+            autoCapitalize="characters"
+            spellCheck={false}
+            maxLength={48}
+            placeholder="输入 16 位邀请码"
+            value={invite}
+            onChange={(e) => setInvite(e.target.value)}
+          />
+        </label>
+      )}
+      {!trial && !prefill && (
+        <details className="us-server" open={needsAddress || undefined}>
+          <summary>服务地址{needsAddress ? '（必填）' : '（自托管）'}</summary>
+          <input
+            type="url"
+            aria-label="服务地址"
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            required={needsAddress}
+            value={endpoint}
+            onChange={(e) => setEndpoint(e.target.value)}
+            placeholder={needsAddress ? 'https://love.example.org' : location.origin}
+          />
+          <small>
+            只使用你信任的服务。双人记录将保存在此服务器上。
+            {!Capacitor.isNativePlatform() && '留空使用当前网页的服务。'}
+          </small>
+        </details>
+      )}
+      {trial && (
+        <small className="trial-info">
+          同一 Wi-Fi 下的临时空间，内容对两人可见。HTTP
+          传输未加密，请只用示例照片。电脑停止服务后清空双人记录。
+        </small>
+      )}
+      <button
+        className="primary"
+        disabled={busy || !name.trim() || (joining && !code) || (needsAddress && !endpoint.trim())}
+      >
+        <Link2 />
+        {busy ? '连接中…' : joining ? '确认加入' : trial ? '创建体验空间' : '生成邀请码'}
+      </button>
+    </form>
+  )
+}
+
+async function copyText(text: string) {
+  try {
+    await navigator.clipboard.writeText(text)
+  } catch {
+    throw new Error('未获得剪贴板权限，请长按文字复制')
+  }
+}
+
+function InviteArt({ link }: { link: string }) {
+  const [img, setImg] = useState('')
+  useEffect(() => {
+    let current = true
+    void import('./lib/qr')
+      .then(({ inviteArt }) => {
+        if (current) setImg('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(inviteArt(link).svg))
+      })
+      .catch(() => {
+        if (current) setImg('')
+      })
+    return () => {
+      current = false
+    }
+  }, [link])
+  return img ? (
+    <img className="invite-art" alt="第二台手机扫码加入" src={img} />
+  ) : (
+    <small>也可以手动输入下方邀请码</small>
+  )
+}
+function Pair({ session }: { session: Session }) {
+  const { invite = '', expiresAt = 0 } = session
+  const { me, other, open, ticket, notify, connection, auth, navigate, refresh, lastSync } = useApp()
+  const link = invitationLink(session.base, invite)
+  const [confirm, setConfirm] = useState(false)
+  const [disconnect, setDisconnect] = useState(false)
+  const [now, setNow] = useState(Date.now)
+  const { busy, run } = useTask()
+  const valid = !!invite && expiresAt > now
+  useEffect(() => {
+    if (other.id || !valid) return
+    const timer = window.setTimeout(() => setNow(Date.now()), Math.max(0, expiresAt - Date.now() + 20))
+    return () => window.clearTimeout(timer)
+  }, [other.id, valid, expiresAt])
+  if (connection === 'offline' && disconnect)
+    return (
+      <div className="flow">
+        <h3>只断开本机连接？</h3>
+        <p>
+          这会移除当前设备的登录凭据。服务器上的双人空间和记录仍会保留，另一半仍能访问。当前没有找回功能，断开后你可能无法再次进入此空间。
+        </p>
+        <div className="us-confirm">
+          <button className="soft" onClick={() => setDisconnect(false)}>
+            取消
+          </button>
+          <button
+            className="danger"
+            onClick={() => {
+              auth(null)
+              notify('已返回本机空间，服务端记录仍保留')
+            }}
+          >
+            确认断开
+          </button>
+        </div>
+      </div>
+    )
+  return (
+    <div className="flow">
+      {other.id ? (
+        <div className="us-ticket">
+          <span className="us-linked">
+            <Avatar id={me.id} />
+            <Heart size={20} fill="currentColor" />
+            <Avatar id={other.id} />
+          </span>
+          <strong>
+            {me.name} 和 {other.name} 已配对
+          </strong>
+          <small>聊天、相册、心情、纪念日、心愿、回应、摆放与习惯选择都会同步。</small>
+          {trial && (
+            <button className="primary" onClick={() => navigate('home')}>
+              开始双人体验
+            </button>
+          )}
+        </div>
+      ) : connection === 'offline' ? (
+        <p>连接中断，请检查网络。恢复后会自动刷新配对状态。</p>
+      ) : (
+        <>
+          <div className="us-ticket">
+            {valid && link && (
+              <>
+                <b>第二台手机扫这里</b>
+                <InviteArt key={link} link={link} />
+              </>
+            )}
+            <small>{valid ? '只可使用一次的邀请码' : '邀请码已失效'}</small>
+            {valid && (
+              <>
+                <code>{invite}</code>
+                <small>
+                  {trial
+                    ? '仅在本次体验服务运行时有效'
+                    : '有效期至 ' + iso(expiresAt) + ' ' + time(expiresAt)}
+                </small>
+              </>
+            )}
+          </div>
+          {valid && (!trial || navigator.clipboard?.writeText !== undefined) && (
+            <button
+              className="primary"
+              onClick={() =>
+                run(async () => {
+                  await copyText(invite)
+                  notify('已复制邀请码')
+                })
+              }
+            >
+              <Copy />
+              复制邀请码
+            </button>
+          )}
+          <p>
+            {link
+              ? '请用系统相机扫码，在浏览器中打开。只给另一半看此码。'
+              : '让另一半在「我们」里点「邀请另一半」，选择「加入空间」并填入邀请码。'}
+            加入后，对方可以看到这里已有的全部记录。
+          </p>
+          {confirm && valid && <p>重新生成后，旧邀请码会立即失效。</p>}
+          <button
+            className="soft"
+            disabled={busy}
+            onClick={() => {
+              if (valid && !confirm) return setConfirm(true)
+              void run(async () => {
+                const next = await request<{ invite: string; expiresAt: number }>('invite', {}, session)
+                ticket(next)
+                setConfirm(false)
+                setNow(Date.now())
+                notify('邀请码已更新')
+              })
+            }}
+          >
+            <RefreshCw />
+            {confirm && valid ? '确认换新码' : '重新生成邀请码'}
+          </button>
+        </>
+      )}
+      <button
+        className="sync-line"
+        onClick={() =>
+          run(async () => {
+            await refresh()
+          })
+        }
+        disabled={busy}
+      >
+        <RefreshCw />
+        {connection === 'offline'
+          ? '连接中断 · 点此重试'
+          : lastSync
+            ? '上次同步 ' + time(lastSync) + ' · 立即刷新'
+            : '正在连接…'}
+      </button>
+      <div className="us-address">
+        服务地址 <span>{session.base || location.origin}</span>
+      </div>
+      {connection === 'offline' ? (
+        <button className="remove" onClick={() => setDisconnect(true)}>
+          只断开本机连接
+        </button>
+      ) : (
+        <button className="remove" onClick={() => open('leave')}>
+          解散双人空间
+        </button>
+      )}
+    </div>
+  )
+}
+
+function Confirm({ leave }: { leave: boolean }) {
+  const { session, auth, clearSamples, pop, notify } = useApp()
+  const { busy, run } = useTask()
+  return (
+    <div className="flow">
+      <h3>{leave ? '解散后，两台设备都会失去访问权限。' : '清除本机的示例内容？'}</h3>
+      <p>
+        {leave
+          ? '服务器上的聊天、照片、心情、纪念日、心愿、回应、摆放和习惯选择将被永久删除，也无法再用邀请码找回。本机空间和生理期记录会保留。'
+          : '将移除示例日期、心愿、聊天、心情、照片和回应。已删除照片上的回应与固定位置也会移除。其他个人记录会保留。'}
+      </p>
+      <div className="us-confirm">
+        <button className="soft" disabled={busy} onClick={pop}>
+          取消
+        </button>
+        <button
+          className="danger"
+          disabled={busy}
+          onClick={() =>
+            run(async () => {
+              if (leave && session) {
+                await request('leave', {}, session)
+                auth(null)
+                notify('已解散，已返回本机空间')
+              } else if (!leave && !session) {
+                await clearSamples()
+                pop()
+                notify('示例已清除')
+              }
+            })
+          }
+        >
+          {leave ? '确认解散' : '确认清除'}
+        </button>
+      </div>
+    </div>
+  )
+}
+
+function Message({ id }: { id?: string }) {
+  const { messages, me, other, session, pop, notify, remove } = useApp()
+  const { run } = useTask()
+  const item = messages.find((m) => m.id === id)
+  if (!item) return <Empty>消息已删除</Empty>
+  const mine = item.memberId === me.id
+  return (
+    <div className="flow">
+      <div className="us-sender">
+        <Avatar id={item.memberId} />
+        <b>{mine ? me.name : other.name}</b>
+        <small>
+          {iso(stamp(item))} {time(stamp(item))}
+        </small>
+      </div>
+      <p className="us-note us-text">{item.data.text}</p>
+      <button
+        className="soft"
+        onClick={() =>
+          run(async () => {
+            await copyText(item.data.text)
+            notify('消息已复制')
+          })
+        }
+      >
+        <Copy />
+        复制消息
+      </button>
+      {(!session || mine) && (
+        <>
+          {session && <small>删除后，对方也将看不到这条消息。</small>}
+          <Delete
+            onDelete={async () => {
+              await remove(item)
+              pop()
+              notify('消息已删除')
+            }}
+          />
+        </>
+      )}
+    </div>
+  )
+}
+
+function Privacy() {
+  const { open } = useApp()
+  const [notices, show] = useState('')
+  return (
+    <div className="flow us-privacy">
+      <div>
+        <h3>本机空间</h3>
+        <p>
+          示例和本机记录只保存在当前应用或浏览器中。清除应用数据或卸载可能导致丢失，请另存重要照片和文字。
+        </p>
+      </div>
+      <div>
+        <h3>双人空间</h3>
+        <p>
+          昵称、恋爱日期、聊天、照片、心情、纪念日、心愿、照片回应、物件摆放和习惯选择会保存到所选服务器，另一半加入后可见。共享记录未做端到端加密，服务器管理者也可能读取。
+        </p>
+      </div>
+      <div>
+        <h3>生理期</h3>
+        <p>仅保存在本机，不与伴侣同步。此设备上的记录和登录凭据没有独立密码保护，请妥善保管设备。</p>
+      </div>
+      <div>
+        <h3>照片与写作</h3>
+        <p>照片在设备上匹配小屋动作。在线写作只提交你确认的文字给模型服务，请先删去隐私信息。</p>
+      </div>
+      <div>
+        <h3>删除与恢复</h3>
+        <p>
+          任意一方都能解散空间并删除服务器上的双人记录。已保存的副本无法远程删除。当前没有账号找回功能，切勿随意清除已配对设备的应用数据。
+        </p>
+      </div>
+      <details
+        onToggle={(e) => {
+          if (e.currentTarget.open && !notices)
+            void fetch('/third-party.txt')
+              .then((r) => r.text())
+              .then(show)
+              .catch(() => show('暂时无法打开，请查看项目内 public/third-party.txt。'))
+        }}
+      >
+        <summary>开源软件许可</summary>
+        <pre className="notices">{notices || '正在载入…'}</pre>
+      </details>
+      <button className="soft" onClick={() => open('pair')}>
+        双人空间
+        <ChevronRight />
+      </button>
+    </div>
+  )
+}
+
+export function Account({ panel, id, invite }: Screen) {
+  const { session } = useApp()
+  switch (panel) {
+    case 'profile':
+      return <Profile />
+    case 'pair':
+      return session ? <Pair session={session} /> : <Connect key={invite} prefill={invite} />
+    case 'leave':
+    case 'clear':
+      return <Confirm leave={panel === 'leave'} />
+    case 'message':
+      return <Message id={id} />
+    case 'privacy':
+      return <Privacy />
+    default:
+      return null
+  }
+}

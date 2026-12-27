@@ -1,0 +1,413 @@
+/* The mode switch and both people sit outside the canvas so they stay accessible. */
+.scene-picker,
+.day-picker {
+  display: flex;
+  gap: 2px;
+  align-items: center;
+  align-self: center;
+}
+.scene-picker {
+  margin-top: 9px;
+}
+.scene-picker button,
+.day-picker button {
+  min-height: 44px;
+  min-width: 74px;
+  padding: 0 15px;
+  font-size: 14px;
+  font-weight: 530;
+  color: var(--muted);
+  position: relative;
+  isolation: isolate;
+}
+.scene[data-closeup] {
+  overflow: hidden;
+  border-radius: 24px;
+}
+.scene[data-closeup]::after {
+  display: none;
+}
+.scene-picker button[aria-pressed='true'],
+.day-picker button[aria-pressed='true'] {
+  color: var(--ink);
+  font-weight: 650;
+}
+.scene-picker button[aria-pressed='true']:before,
+.day-picker button[aria-pressed='true']:before {
+  position: absolute;
+  content: '';
+  inset: 5px 0;
+  z-index: -1;
+  background: var(--selection);
+  border-radius: 30px;
+}
+.life-now {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  width: 100%;
+}
+.life-now small,
+.exit-trial {
+  font-size: 12px;
+  color: var(--muted);
+}
+.exit-trial {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  min-height: 36px;
+}
+.daily-caption {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  max-width: 430px;
+  margin-inline: auto;
+}
+.daily-caption button {
+  min-width: 0;
+  max-width: 49%;
+  min-height: 44px;
+  border-radius: 22px;
+  gap: 6px;
+  padding-inline: 13px;
+  font-size: 15px;
+}
+.daily-caption button[aria-pressed='true'] {
+  background: var(--selection);
+}
+.daily-caption button svg {
+  stroke-width: 1.7;
+  width: 19px;
+  height: 19px;
+}
+.daily-caption strong,
+.planner-people span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.daily-caption span {
+  flex: none;
+  font-weight: 450;
+}
+.daily-caption:before {
+  content: '';
+  order: 1;
+  width: 1px;
+  height: 14px;
+  background: currentColor;
+  opacity: 0.2;
+  flex: none;
+  margin-inline: 3px;
+}
+.daily-caption button + button {
+  order: 2;
+}
+.stage .room-tools {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  width: min(100%, 432px);
+}
+.stage .room-tools button {
+  white-space: nowrap;
+}
+.wide-modes {
+  display: none;
+}
+@media (hover: hover) {
+  .daily-caption button:hover,
+  .room-tools button:hover {
+    color: var(--warm);
+  }
+}
+@media (max-width: 830px) {
+  .room-layout .stage .scene {
+    min-height: clamp(220px, min(81vw, 39dvh), 496px);
+  }
+  .room-layout .room-time {
+    margin-top: clamp(12px, 2.9vh, 34px);
+  }
+  .scene-picker {
+    margin-top: 10px;
+  }
+  .room-layout .stage .room-tools {
+    margin-top: clamp(6px, 1.5vh, 14px);
+  }
+  .room-layout .stage .room-tools button {
+    min-width: 0;
+  }
+}
+@media (max-width: 365px) {
+  .daily-caption button {
+    padding-inline: 8px;
+    font-size: 14px;
+    gap: 5px;
+  }
+  .daily-caption button svg {
+    width: 17px;
+    height: 17px;
+  }
+  .room-tools button {
+    font-size: 11px;
+  }
+}
+@media (max-width: 830px) and (max-height: 720px) {
+  .room-layout .stage {
+    padding-top: 6px;
+    padding-bottom: calc(4px + var(--bottom));
+  }
+  .room-layout .room-time,
+  .scene-picker {
+    margin-top: 0;
+  }
+  .room-layout .room-time time {
+    font-size: 35px;
+  }
+  .room-layout .stage .room-tools {
+    margin-top: 0;
+  }
+  .room-tools svg {
+    width: 21px;
+    height: 21px;
+  }
+  .life-now small {
+    display: none;
+  }
+  .life-now:has(.exit-trial) .exit-trial {
+    min-height: 28px;
+  }
+}
+@media (orientation: landscape) and (pointer: coarse) and (max-height: 550px) and (min-width: 560px) {
+  .room-layout .stage .scene {
+    min-height: 0;
+  }
+  .room-layout .stage {
+    padding: 0;
+  }
+  .room-layout .stage .room-tools {
+    margin: 0;
+  }
+  .life-now,
+  .scene-picker {
+    display: none;
+  }
+  .wide-modes:not(:empty) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+    justify-content: center;
+  }
+  .wide-modes > .soft {
+    flex: none;
+    padding: 0 12px;
+    min-height: 44px;
+  }
+  .wide-modes .daily-caption {
+    min-width: 220px;
+    flex: 1;
+  }
+  .daily-caption button {
+    padding-inline: 5px;
+    font-size: 13px;
+    gap: 3px;
+  }
+  .daily-caption svg {
+    display: none;
+  }
+  .room-layout .stage .room-tools button {
+    font-size: 11px;
+    padding: 0;
+  }
+}
+.routines .segments {
+  width: 100%;
+}
+.routines .segments button,
+.planner-people button,
+.activity-list button {
+  min-height: 44px;
+}
+.planner-people,
+.activity-list {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.planner-people button {
+  justify-content: start;
+  gap: 8px;
+  padding: 6px 9px 6px 6px;
+  border-radius: 27px;
+  font-size: 14px;
+}
+.planner-people button[aria-pressed='true'] {
+  background: var(--surface);
+}
+.planner-people .avatar,
+.try-person .avatar {
+  width: 32px;
+}
+.planner-people button svg {
+  margin-left: auto;
+  width: 17px;
+}
+.day-picker {
+  align-self: flex-start;
+  margin-block: -7px -10px;
+}
+.day-picker button {
+  font-size: 13px;
+  padding-inline: 12px;
+  min-width: 60px;
+}
+.time-list {
+  border-radius: 19px;
+  background: #f8f7f5;
+  padding: 0 15px;
+}
+.time-list > div + div {
+  border-top: 1px solid var(--line);
+}
+.time-choice {
+  display: flex;
+  flex-direction: row;
+  position: relative;
+  justify-content: space-between;
+  align-items: center;
+  min-height: 54px;
+  font-size: 15px;
+}
+.time-choice > span,
+.time-choice b {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+}
+.time-choice small {
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.time-choice svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.7;
+}
+.time-choice b {
+  font-size: 14px;
+}
+.time-choice b svg:last-child:not(:only-child) {
+  width: 14px;
+  color: var(--muted);
+}
+.time-choice[data-current='true'] > span:before {
+  content: '';
+  position: absolute;
+  top: calc(50% - 2px);
+  left: -9px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--warm);
+}
+.time-choice select {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  height: 100%;
+  cursor: pointer;
+}
+.time-choice:focus-within {
+  outline: 2px solid var(--warm);
+  outline-offset: -1px;
+  border-radius: 10px;
+}
+.routine-idea {
+  display: flex;
+  align-items: center;
+  margin: -5px 0 6px;
+  gap: 5px;
+}
+.routine-idea button {
+  flex: none;
+  color: var(--warm);
+  min-height: 44px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.routines details {
+  color: var(--muted);
+  font-size: 13px;
+}
+.routines summary {
+  cursor: pointer;
+  min-height: 32px;
+}
+.routine-reset {
+  margin-top: -10px;
+}
+.routine-reset button {
+  color: var(--muted);
+  font-size: 13px;
+  min-height: 44px;
+}
+.routine-reset button:last-child {
+  margin-left: auto;
+}
+.routine-reset svg {
+  width: 14px;
+  height: 14px;
+}
+.try-person h3 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 2px 0 12px;
+  overflow-wrap: anywhere;
+  font-size: 16px;
+}
+.activity-list {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+.activity-list button {
+  flex-direction: column;
+  gap: 9px;
+  font-size: 13px;
+  border-radius: 16px;
+  min-height: 79px;
+  background: #f5f4f2;
+}
+.activity-list svg {
+  width: 23px;
+  height: 23px;
+  stroke-width: 1.75;
+}
+.activity-list button[aria-pressed='true'] {
+  background: var(--ink);
+  color: var(--panel);
+}
+@media (max-width: 355px) {
+  .time-choice {
+    font-size: 14px;
+  }
+  .time-choice b {
+    font-size: 13px;
+    gap: 5px;
+  }
+  .time-list {
+    padding-inline: 12px;
+  }
+  .planner-people button {
+    font-size: 13px;
+    gap: 5px;
+  }
+  .activity-list button {
+    font-size: 12px;
+  }
+}

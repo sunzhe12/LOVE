@@ -1,0 +1,553 @@
+import { createContext, useContext, useState, useEffect, useRef, useMemo, type ReactNode } from 'react'
+import { openDB } from 'idb'
+import { routineId, type Daily, type Routine } from './routines'
+import { avatarSet, avatarSets } from './avatars'
+import { localChanges, projectLife, defaultLooks, type Look, type PinSnapshot } from './life'
+import { clearRoomDrafts, clearPhotoDrafts } from './uploadDraft'
+import { trial, trialPermission, readEntry, startInvite } from './entry'
+import {
+  type Action,
+  type Kind,
+  type Entry,
+  type Member,
+  type Data,
+  type Task,
+  iso,
+  seed,
+  uid,
+  stamp,
+  until,
+} from './model'
+
+export type Tab = 'home' | 'chat' | 'album' | 'room' | 'us'
+export type Panel =
+  | 'echo'
+  | 'place'
+  | 'habits'
+  | 'routine'
+  | 'keepsakes'
+  | 'look'
+  | 'add'
+  | 'moods'
+  | 'mood'
+  | 'dates'
+  | 'date'
+  | 'wishes'
+  | 'wish'
+  | 'cycle'
+  | 'upload'
+  | 'detail'
+  | 'writer'
+  | 'pair'
+  | 'profile'
+  | 'start'
+  | 'notice'
+  | 'privacy'
+  | 'leave'
+  | 'clear'
+  | 'message'
+export type Screen = {
+  panel: Panel
+  daily?: Daily
+  showDaily?: (next?: Daily) => void
+  companion?: string
+  returnToEcho?: boolean
+  invite?: string
+  action?: Action
+  id?: string
+  task?: Task
+  text?: string
+}
+export type Session = {
+  token: string
+  roomId: string
+  memberId: string
+  invite?: string
+  expiresAt?: number
+  base: string
+}
+type Changes = { members: Member[]; records: Entry[]; cursor: number; hasMore: boolean; routines?: boolean }
+const db = openDB('heartnest', 1, {
+  upgrade(d) {
+    d.createObjectStore('local', { keyPath: 'id' })
+    d.createObjectStore('private')
+  },
+})
+export const privateDB = async () => await db
+const localMembers = () => [
+  { id: 'me', name: localStorage.getItem('myName') || '小桃' },
+  { id: 'him', name: localStorage.getItem('theirName') || '阿屿' },
+]
+async function loadLocal() {
+  const tx = (await db).transaction(['local', 'private'], 'readwrite')
+  if (!(await tx.objectStore('private').get('started'))) {
+    for (const item of seed()) await tx.objectStore('local').put(item)
+    await tx.objectStore('private').put(true, 'started')
+  }
+  const rows: Entry[] = await tx.objectStore('local').getAll()
+  await tx.done
+  return rows
+}
+export class RequestError extends Error {
+  code: string
+  constructor(code: string, message: string) {
+    super(message)
+    this.code = code
+  }
+}
+export const defaultBase: string = trial ? '' : import.meta.env.VITE_API_ORIGIN || ''
+export async function request<T>(
+  path: string,
+  body?: unknown,
+  session?: Session | null,
+  base = session?.base ?? defaultBase,
+): Promise<T> {
+  let result: Response
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), path === 'ai' ? 65000 : 18000)
+  try {
+    result = await fetch(base + '/api/' + path, {
+      method: body === undefined ? 'GET' : 'POST',
+      headers: {
+        ...(path === 'create' && trial && !base && trialPermission()
+          ? { 'X-Heartnest-Trial': trialPermission() }
+          : {}),
+        ...(session ? { Authorization: 'Bearer ' + session.token } : {}),
+        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: controller.signal,
+      cache: 'no-store',
+      redirect: 'error',
+    })
+  } catch {
+    throw new Error('连接失败，请检查网络和服务地址')
+  } finally {
+    clearTimeout(timeout)
+  }
+  const value = await result.json().catch(() => null)
+  if (!value) throw new Error('服务暂不可用，请检查地址')
+  if (!result.ok) throw new RequestError(value.code, value.error || '请求失败')
+  return value
+}
+export function merge(current: Entry[], rows: Entry[]) {
+  const values = new Map(current.map((item) => [item.id, item]))
+  for (const row of rows) if ((values.get(row.id)?.seq ?? -1) <= row.seq) values.set(row.id, row)
+  return [...values.values()]
+}
+type WriteOptions = { createOnly?: boolean; createdAt?: number; ifSeq?: number; expectedPins?: PinSnapshot }
+async function writeLocal(changes: Entry[], options: WriteOptions = {}) {
+  const tx = (await db).transaction('local', 'readwrite')
+  const related = changes.some(
+    (x) => ['pin', 'habit', 'echo'].includes(x.kind) || (x.deleted && x.kind === 'photo'),
+  )
+  if (changes.length === 1 && (options.createOnly || options.ifSeq !== undefined)) {
+    const input = changes[0]
+    const prev: Entry | undefined = await tx.store.get(input.id)
+    if (options.createOnly && prev) {
+      if (
+        prev.kind === input.kind &&
+        prev.memberId === input.memberId &&
+        JSON.stringify(prev.data) === JSON.stringify(input.data)
+      )
+        return [prev]
+      throw new RequestError('CONFLICT', '同一照片的内容已变化，请刷新后核对')
+    }
+    if (options.ifSeq !== undefined && options.ifSeq !== (prev?.seq ?? 0))
+      throw new RequestError('CONFLICT', '这条记录已经更新，请刷新后重试')
+  }
+  const result = related ? localChanges(await tx.store.getAll(), changes, options.expectedPins) : changes
+  for (const r of result) {
+    if (r.deleted) await tx.store.delete(r.id)
+    else await tx.store.put(r)
+  }
+  await tx.done
+  return result
+}
+function useStore() {
+  const [session, setSession] = useState<Session | null>(() =>
+    JSON.parse(localStorage.getItem('session') || 'null'),
+  )
+  const [all, setAll] = useState<Entry[]>([])
+  const [members, setMembers] = useState<Member[]>(() => (session ? [] : localMembers()))
+  const [today, setToday] = useState(iso())
+  const [ready, setReady] = useState(false)
+  const [routineSupport, setRoutineSupport] = useState(false)
+  const [connection, setConnection] = useState<'offline' | 'connected' | 'loading'>('loading')
+  const [tab, setTab] = useState<Tab>('home')
+  const [stack, setStack] = useState<Screen[]>(() =>
+    !session && (trial || startInvite) ? [{ panel: 'pair', invite: startInvite }] : [],
+  )
+  const refreshNow = useRef<() => Promise<void>>(async () => {})
+  const [lastSync, synced] = useState<number>()
+  const [chatDraft, setChatDraft] = useState('')
+  const [roomVersion, newRoomView] = useState(0)
+  const [roomId, setRoomId] = useState('')
+  const [lesson, setLesson] = useState<Action>()
+  const [toast, setToast] = useState('')
+  const [avatarPair, setAvatarPair] = useState<number>(
+    () => avatarSet(Number(localStorage.getItem('avatars') ?? avatarSets[0].key)).key,
+  )
+  const [seen, setSeen] = useState(
+    Number(localStorage.getItem('seen-' + (session?.roomId || 'local')) || 0),
+  )
+  const timer = useRef(0)
+  const active = useRef(session?.token)
+  const [role, setRole] = useState('me')
+  const myId = session?.memberId || role
+  const [looks, setLooks] = useState<Look[]>(
+    () => JSON.parse(localStorage.getItem('looks') || 'null') || defaultLooks,
+  )
+  function dress(next: Look[]) {
+    localStorage.setItem('looks', JSON.stringify(next))
+    setLooks(next)
+  }
+  function switchRole() {
+    if (session) return
+    setChatDraft('')
+    setRole(role === 'me' ? 'him' : 'me')
+    notify('正在本机扮演' + other.name + '，刷新后恢复')
+  }
+  function notify(text: string) {
+    setToast(text)
+    window.clearTimeout(timer.current)
+    timer.current = window.setTimeout(() => setToast(''), 3200)
+  }
+  function pop() {
+    setStack((old) => old.slice(0, -1))
+  }
+  function returnWithPhoto(id: string) {
+    setStack((old) =>
+      old.at(-1)?.returnToEcho && old.at(-2)?.panel === 'echo'
+        ? [...old.slice(0, -2), { ...old[old.length - 2], companion: id }]
+        : old,
+    )
+  }
+  function dismiss() {
+    setStack([])
+  }
+  function open(panel: Panel, options: Omit<Screen, 'panel'> = {}) {
+    setStack((old) => {
+      const previous = old.at(-2)
+      return panel === 'detail' && previous?.panel === panel && previous.id === options.id
+        ? old.slice(0, -1)
+        : [...old, { panel, ...options }]
+    })
+  }
+  function navigate(target: Tab, id = '', preview?: Action) {
+    if (target === 'room') newRoomView((v) => v + 1)
+    setStack([])
+    setTab(target)
+    setRoomId(id)
+    setLesson(preview)
+    window.scrollTo(0, 0)
+  }
+  function removeObsoleteDrafts(changes: Entry[]) {
+    const removed = changes.filter((row) => row.deleted && row.kind === 'photo').map((r) => r.id)
+    if (removed.length) void clearPhotoDrafts(session?.roomId || 'local', removed)
+  }
+  function auth(next: Session | null) {
+    if (next) localStorage.setItem('session', JSON.stringify(next))
+    else localStorage.removeItem('session')
+    if (session && session.roomId !== next?.roomId) void clearRoomDrafts(session.roomId)
+    setChatDraft('')
+    synced(undefined)
+    setRole('me')
+    active.current = next?.token
+    setReady(false)
+    setRoutineSupport(false)
+    setConnection('loading')
+    setMembers(next ? [] : localMembers())
+    setAll([])
+    setSession(next)
+    navigate('home')
+    setSeen(Number(localStorage.getItem('seen-' + (next?.roomId || 'local')) || 0))
+  }
+  useEffect(() => {
+    function handleInvite() {
+      const invite = readEntry()
+      if (!invite) return
+      if (session) {
+        notify('你已连接一个空间，当前配对未改变')
+        return
+      }
+      setStack([{ panel: 'pair', invite }])
+    }
+    window.addEventListener('hashchange', handleInvite)
+    return () => window.removeEventListener('hashchange', handleInvite)
+  }, [session?.token])
+  function ticket(invite: { invite: string; expiresAt: number }) {
+    if (!session) return
+    const updated = { ...session, ...invite }
+    localStorage.setItem('session', JSON.stringify(updated))
+    setSession(updated)
+  }
+  useEffect(() => {
+    const timer = window.setInterval(() => setToday(iso()), 30000)
+    return () => window.clearInterval(timer)
+  }, [])
+  useEffect(() => {
+    let stop = false,
+      busy = false,
+      cursor = 0
+    if (!session) {
+      loadLocal()
+        .then((rows) => {
+          if (!stop) {
+            setAll(rows)
+            setReady(true)
+          }
+        })
+        .catch(() => notify('无法读写本机储存，请允许网站储存数据'))
+      return () => {
+        stop = true
+      }
+    }
+    async function refresh() {
+      if (stop || busy || document.hidden) return
+      busy = true
+      try {
+        while (!stop) {
+          const changes = await request<Changes>('sync?after=' + cursor, undefined, session)
+          if (stop) return
+          cursor = changes.cursor
+          setRoutineSupport(changes.routines === true)
+          if (changes.records.length) {
+            removeObsoleteDrafts(changes.records)
+            setAll((old) => merge(old, changes.records))
+          }
+          setMembers((ms) =>
+            JSON.stringify(ms) === JSON.stringify(changes.members) ? ms : changes.members,
+          )
+          setConnection('connected')
+          synced(Date.now())
+          if (changes.members.length === 2 && session?.invite) {
+            setSession((prev) => {
+              if (!prev?.invite || prev.token !== session.token) return prev
+              const { invite, expiresAt, ...paired } = prev
+              localStorage.setItem('session', JSON.stringify(paired))
+              return paired
+            })
+          }
+          setReady(true)
+          if (!changes.hasMore) break
+        }
+      } catch (e) {
+        if (stop) return
+        if (e instanceof RequestError && e.code === 'UNAUTHORIZED') {
+          auth(null)
+          notify('双人空间已解散或登录已失效，已回到本机空间')
+        } else {
+          setReady(true)
+          setConnection('offline')
+        }
+      } finally {
+        busy = false
+      }
+    }
+    refreshNow.current = refresh
+    const offline = () => setConnection('offline')
+    window.addEventListener('online', refresh)
+    window.addEventListener('pageshow', refresh)
+    window.addEventListener('offline', offline)
+    void refresh()
+    const clock = window.setInterval(refresh, 2200)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      stop = true
+      refreshNow.current = async () => {}
+      window.removeEventListener('online', refresh)
+      window.removeEventListener('pageshow', refresh)
+      window.removeEventListener('offline', offline)
+      clearInterval(clock)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [session?.token])
+  const rows = useMemo(() => all.filter((v) => !v.deleted).sort((a, b) => stamp(b) - stamp(a)), [all])
+  const byKind = <K extends Kind>(kind: K) =>
+    rows.filter((e): e is Extract<Entry, { kind: K }> => e.kind === kind)
+  const life = useMemo(() => projectLife(rows, members), [rows, members])
+  const photos = life.photos
+  const moods = byKind('mood')
+  const dates = byKind('date')
+    .map((row) => ({ ...row, left: until(row.data, today) }))
+    .sort((a, b) => (a.left < 0 ? 1e8 - a.left : a.left) - (b.left < 0 ? 1e8 - b.left : b.left))
+  const wishes = byKind('wish').sort((a, b) => Number(a.data.done) - Number(b.data.done))
+  const start = byKind('couple')[0]?.data.date
+  const messages = byKind('message')
+  const unread = messages.filter((x) => x.memberId !== myId && x.updatedAt > seen).length
+  useEffect(() => {
+    if (tab === 'chat' && messages.length) {
+      const n = Math.max(...messages.map((m) => m.updatedAt))
+      if (n > seen) {
+        localStorage.setItem('seen-' + (session?.roomId || 'local'), String(n))
+        setSeen(n)
+      }
+    }
+  }, [tab, messages.length, session?.roomId, seen])
+  async function write(row: Entry, options: WriteOptions = {}) {
+    if (!ready) throw new Error('请等空间加载完成')
+    if (session) {
+      const { kind, id, data, deleted } = row
+      const { ifSeq, createOnly, expectedPins } = options
+      try {
+        row = await request<Entry>(
+          'record',
+          { id, kind, ...(deleted ? { deleted } : { data }), ifSeq, createOnly, expectedPins },
+          session,
+        )
+        if (expectedPins) void refreshNow.current()
+      } catch (error) {
+        if (session.token === active.current) void refreshNow.current()
+        throw error
+      }
+    } else {
+      const changes = await writeLocal([row], options)
+      if (!active.current) setAll((old) => merge(old, changes))
+      return
+    }
+    if (session?.token === active.current) setAll((old) => merge(old, [row]))
+  }
+  async function save<K extends Kind>(kind: K, data: Data[K], id = uid(), options: WriteOptions = {}) {
+    const existing = rows.find((v) => v.id === id)
+    const now = Date.now()
+    await write(
+      {
+        kind,
+        id,
+        memberId: kind === 'photo' && existing ? existing.memberId : myId,
+        updatedAt: now,
+        seq: session ? 0 : Math.max(now, (existing?.seq ?? 0) + 1),
+        data: { ...data, createdAt: options.createdAt ?? (existing ? stamp(existing) : now) },
+      } as Entry,
+      options,
+    )
+    return id
+  }
+  async function setRoutine(memberId: string, plan: Routine, version: number) {
+    if (!members.some((m) => m.id === memberId) || (session && memberId !== myId))
+      throw Error('只能修改自己的角色作息')
+    if (session && !routineSupport) throw Error('请连接新版双人服务后再保存作息')
+    const id = routineId(memberId)
+    const existing = rows.find((row) => row.id === id)
+    if (existing && (existing.kind !== 'routine' || existing.memberId !== memberId))
+      throw Error('这项作息暂时无法保存')
+    const now = Date.now()
+    const clear = [...plan.weekday, ...plan.weekend].every((v) => v === 'auto')
+    if (clear && version === 0) return
+    await write(
+      {
+        kind: 'routine',
+        memberId,
+        id,
+        data: { ...plan, createdAt: existing ? stamp(existing) : now },
+        seq: session ? 0 : Math.max(now, version + 1),
+        updatedAt: now,
+        deleted: clear,
+      },
+      { ifSeq: version },
+    )
+  }
+  async function remove(item: Entry) {
+    await write({ ...item, deleted: true }, { ifSeq: item.seq })
+    removeObsoleteDrafts([{ ...item, deleted: true }])
+  }
+  async function clearSamples() {
+    if (session) return
+    const changes = await writeLocal(rows.filter((r) => r.sample).map((r) => ({ ...r, deleted: true })))
+    removeObsoleteDrafts(changes)
+    if (!active.current) setAll((old) => merge(old, changes))
+  }
+  async function profile(name: string, partner: string, avatars: number) {
+    if (session) await request('profile', { name }, session)
+    else {
+      localStorage.setItem('myName', myId === 'me' ? name : partner)
+      localStorage.setItem('theirName', myId === 'me' ? partner : name)
+    }
+    setMembers((old) =>
+      old.map((m) => (m.id === myId ? { ...m, name } : session ? m : { ...m, name: partner })),
+    )
+    localStorage.setItem('avatars', String(avatars))
+    setAvatarPair(avatars)
+  }
+  const me = members.find((m) => m.id === myId) || { id: myId, name: '我' }
+  const other = members.find((m) => m.id !== myId) || { id: '', name: '另一半' }
+  function avatar(id: string) {
+    const side = members.findIndex((m) => m.id === id) === 0 ? 0 : 1
+    return avatarSet(avatarPair).src[side]
+  }
+  return {
+    session,
+    auth,
+    connection,
+    lastSync,
+    refresh: () => refreshNow.current(),
+    chatDraft,
+    setChatDraft,
+    ready,
+    members,
+    me,
+    other,
+    profile,
+    ticket,
+    avatar,
+    avatarPair,
+    switchRole,
+    setRoutine,
+    canSaveRoutine: !session || routineSupport,
+    looks,
+    dress,
+    life,
+    save,
+    remove,
+    clearSamples,
+    today,
+    photos,
+    dates,
+    wishes,
+    moods,
+    start,
+    messages,
+    unread,
+    rows,
+    tab,
+    navigate,
+    stack,
+    open,
+    pop,
+    dismiss,
+    returnWithPhoto,
+    roomId,
+    lesson,
+    roomVersion,
+    toast,
+    notify,
+  }
+}
+export type Store = ReturnType<typeof useStore>
+const Context = createContext<Store | null>(null)
+export function Provider({ children }: { children: ReactNode }) {
+  return <Context.Provider value={useStore()}>{children}</Context.Provider>
+}
+export function useApp() {
+  return useContext(Context)!
+}
+export function useTask() {
+  const [busy, setBusy] = useState(false)
+  const running = useRef(false)
+  const { notify } = useApp()
+  async function run(task: () => Promise<unknown>) {
+    if (running.current) return
+    running.current = true
+    setBusy(true)
+    try {
+      await task()
+    } catch (e) {
+      notify(e instanceof Error ? e.message : '操作失败，请重试')
+    } finally {
+      running.current = false
+      setBusy(false)
+    }
+  }
+  return { busy, run }
+}

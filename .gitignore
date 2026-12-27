@@ -1,0 +1,17 @@
+node_modules/
+dist/
+.env*
+!.env.example
+server/*.sqlite*
+server/data/
+*.log
+.DS_Store
+test-output/
+
+*.jks
+*.keystore
+*.p12
+*.mobileprovision
+google-services.json
+GoogleService-Info.plist
+release/
