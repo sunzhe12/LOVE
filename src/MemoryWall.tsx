@@ -1,13 +1,18 @@
 import { Check, ChevronRight, Images } from 'lucide-react'
 import { useApp, type Screen } from './lib/store'
 import type { Souvenir } from './lib/model'
-import { artFor, souvenirs, venues } from './lib/memory'
+import { DecorPanel } from './room/DecorPanel'
+import { artFor, keepsake, souvenirs, venues, venueArt } from './lib/memory'
 import { Empty } from './Home'
 
 const trips = [
   ['home', '在家过两个人的日常'],
   ['beach', '吹吹海风，看帆船经过'],
   ['mall', '一起逛橱窗，看看甜点'],
+  ['garden', '摇一摇花枝，等一场花雨'],
+  ['camp', '搭好帐篷，围着篝火追萤火虫'],
+  ['cafe', '在街角喝一杯热咖啡'],
+  ['concert', '伴着舞台灯光跳支舞'],
 ] as const
 
 function Scenes({ venue, visit }: Screen) {
@@ -15,7 +20,8 @@ function Scenes({ venue, visit }: Screen) {
   return (
     <div className="destinations">
       {trips.map(([id, line]) => {
-        const count = id === 'home' ? 0 : life.wall.get(id === 'beach' ? 'shell' : 'bag')?.length
+        const item = keepsake[id]
+        const count = item && life.wall.get(item)?.length
         return (
           <button
             key={id}
@@ -26,7 +32,7 @@ function Scenes({ venue, visit }: Screen) {
               visit?.(id)
             }}
           >
-            <img className="venue-icon" alt="" src={'/art/venue-' + id + '.png'} />
+            <img className="venue-icon" alt="" src={venueArt(id)} />
             <span className="grow">
               <b>{venues[id]}</b>
               <small>{count ? '重温最近的照片 · 共 ' + count + ' 张' : line}</small>
@@ -134,6 +140,7 @@ function Wall({ souvenir }: Screen) {
 }
 
 export function MemoryPanel(s: Screen) {
+  if (s.panel === 'decor') return <DecorPanel {...s} />
   if (s.panel === 'scenes') return <Scenes {...s} />
   if (s.panel === 'collection' && s.souvenir) return <Collection item={s.souvenir} />
   return <Wall {...s} />

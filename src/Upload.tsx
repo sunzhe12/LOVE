@@ -5,11 +5,13 @@ import { artFor, souvenirs, souvenirFor } from './lib/memory'
 import { RequestError, useApp, type Screen } from './lib/store'
 import { matchPhoto, type PhotoMatch } from './vision'
 import { compressPhoto, formatSize } from './lib/uploadImage'
+import { PhotoPlaceEditor } from './PhotoPlaceEditor'
 import {
   currentSession,
   forgetDraft,
   keepDraft,
   readDraft,
+  savedPlace,
   scopeFor,
   submission,
   type DraftScope,
@@ -23,6 +25,7 @@ function initial(item: Entry<'photo'> | undefined, today: string, suggested?: So
     createdAt: item ? stamp(item) : Date.now(),
     ifSeq: item?.seq,
     souvenir: item ? item.data.souvenir : suggested,
+    place: item?.data.place,
     image: item?.data.image || '',
     text: item?.data.text || '',
     date: item?.data.date || today,
@@ -39,12 +42,23 @@ export function Upload(screen: Screen) {
 }
 
 function Editor({ scope, id, returnToEcho, souvenir }: Screen & { scope: DraftScope }) {
-  const { save, session, photos, today, navigate, notify, returnWithPhoto, canChooseSouvenir } = useApp()
+  const {
+    save,
+    session,
+    photos,
+    today,
+    navigate,
+    notify,
+    returnWithPhoto,
+    canChooseSouvenir,
+    canAddPlace,
+  } = useApp()
   const item = photos.find((p) => p.id === id)
   const [draft, setDraft] = useState(() => initial(item, today, canChooseSouvenir ? souvenir : undefined))
   const [ready, setReady] = useState(false)
   const [cache, setCache] = useState<'none' | 'saving' | 'saved' | 'failed'>('none')
   const [stage, setStage] = useState<'reading' | 'sending' | 'discarding' | ''>('')
+  const [findingPlace, setFindingPlace] = useState(false)
   const [error, setError] = useState('')
   const [hint, setHint] = useState('')
   const [confirm, setConfirm] = useState(false)
@@ -68,7 +82,8 @@ function Editor({ scope, id, returnToEcho, souvenir }: Screen & { scope: DraftSc
     label: attempt?.label || (!manual && match?.label) || '',
   })
   const selected = (canChooseSouvenir && draft.souvenir) || automatic
-  const busy = !!stage
+  const busy = !!stage || findingPlace
+  const blockedPlace = !!draft.place && !canAddPlace
   const savedEarlier = !id && !attempt && photos.some((p) => p.id === draft.id)
   const missing = !!id && !item
   const stale = !!id && (missing || draft.ifSeq !== item?.seq)
@@ -81,6 +96,8 @@ function Editor({ scope, id, returnToEcho, souvenir }: Screen & { scope: DraftSc
     item.data.action === attempt.action &&
     item.data.label === attempt.label &&
     item.data.souvenir === draft.souvenir &&
+    JSON.stringify(item.data.place && savedPlace(item.data.place)) ===
+      JSON.stringify(draft.place && savedPlace(draft.place)) &&
     item.data.date === date
 
   function cancelPending() {
@@ -211,7 +228,11 @@ function Editor({ scope, id, returnToEcho, souvenir }: Screen & { scope: DraftSc
         file = new File([await sample.blob()], 'sample.webp', { type: 'image/webp' })
       }
       const result = await compressPhoto(file)
-      if (alive.current) update({ image: result, manual: '' })
+      // A location is a deliberate choice about a single picture.
+      if (alive.current) {
+        update({ image: result, manual: '', place: undefined })
+        if (draft.place) setHint('更换照片后已移除原打卡地点，可为新照片重新选择。')
+      }
     } catch (e) {
       const reason =
         e instanceof Error && !(e instanceof DOMException)
@@ -245,7 +266,7 @@ function Editor({ scope, id, returnToEcho, souvenir }: Screen & { scope: DraftSc
   }
 
   async function submit(room: boolean) {
-    if (!image || !action || dateError || busy || stale || submitting.current) return
+    if (!image || !action || dateError || busy || stale || blockedPlace || submitting.current) return
     submitting.current = true
     cancelPending()
     setStage('sending')
@@ -300,7 +321,7 @@ function Editor({ scope, id, returnToEcho, souvenir }: Screen & { scope: DraftSc
 
   if (!ready) return <small>正在检查本机草稿…</small>
   if (!draft.id) return <p role="alert">浏览器无法生成安全的照片编号，请使用系统浏览器或 HTTPS 打开。</p>
-  const disabled = !image || !!dateError || !action || busy || stale
+  const disabled = !image || !!dateError || !action || busy || stale || blockedPlace
   const retry = attempt && !busy && !stale
   const size = image.startsWith('data:') ? formatSize((image.length - image.indexOf(',') - 1) * 0.75) : ''
   return (
@@ -383,6 +404,15 @@ function Editor({ scope, id, returnToEcho, souvenir }: Screen & { scope: DraftSc
           </select>
         </label>
       </div>
+      {image && (
+        <PhotoPlaceEditor
+          place={draft.place}
+          disabled={!!stage || stale}
+          onBusy={setFindingPlace}
+          onChange={(place, debounce) => update({ place }, debounce)}
+          onBlur={flush}
+        />
+      )}
       {image && (
         <label className="souvenir-choice">
           <img src={artFor(selected)} alt="" />

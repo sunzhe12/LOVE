@@ -3,7 +3,6 @@ import {
   ChevronRight,
   Clock3,
   Copy,
-  LocateFixed,
   MapPin,
   Navigation,
   RefreshCw,
@@ -14,16 +13,18 @@ import { useApp, useTask } from './lib/store'
 import { distanceHint, native, preciseRange, type Duration, type Point } from './lib/location'
 import { time, iso } from './lib/model'
 import { Avatar } from './Home'
+import { PlaceMap } from './Maps'
 import './location.css'
 
 function Position({ point }: { point: Point }) {
   const { notify } = useApp()
   const coords = point.latitude.toFixed(6) + ', ' + point.longitude.toFixed(6)
   const coarse = point.accuracy > preciseRange
-  const locationName = coarse ? '大致位置' : point.address || '已获取坐标'
+  const locationName = coarse ? '大致位置' : point.address || '最近共享的位置'
   return (
     <div className="geo-position">
       <strong>{locationName}</strong>
+      <PlaceMap point={point} label={locationName} />
       <div className="geo-coords">
         <span>{coords}</span>
         <button
@@ -78,10 +79,8 @@ function Permission({ cancel }: { cancel: () => void }) {
         向「{other.name}
         」共享你的经纬度、定位精度、更新时间和可用地址。对方可以单独查看，无需共享自己的位置。
       </p>
-      <p>
-        仅在前台约每分钟更新，到时自动停止。服务器管理者可能看到位置。服务器只在内存中保留最新位置，最多 3
-        分钟。
-      </p>
+      <p>确认时定位一次。共享期间，仅当你打开位置面板或点击「刷新并同步」时更新。不会定时或在后台定位。</p>
+      <p>服务器管理者可能看到位置。服务器只在内存里保留最新位置，最多 3 分钟，授权到时自动停止。</p>
       {native && <p>将使用系统地址服务尝试匹配街道，系统地图服务可能处理你的坐标。</p>}
       {sharing.geocoder && (
         <label className="geo-allow">
@@ -121,11 +120,22 @@ function Permission({ cancel }: { cancel: () => void }) {
 }
 
 export function LocationPanel() {
-  const { sharing, session, other, me, open, refresh, connection, lastSync } = useApp()
+  const { sharing, session, other, me, open, connection } = useApp()
   const { controller, activeUntil, pendingStop, mine, other: partner, busy, error, authorized } = sharing
   const [confirm, setConfirm] = useState(false)
-  const [lastPull, pull] = useState(0)
+  const [updated, setUpdated] = useState(false)
   const { busy: refreshing, run } = useTask()
+  useEffect(() => {
+    if (!sharing.supported) return
+    const leave = controller.enter()
+    void run(() => controller.refresh(false))
+    return leave
+  }, [controller, sharing.supported])
+  useEffect(() => {
+    if (!updated) return
+    const timer = setTimeout(() => setUpdated(false), 2000)
+    return () => clearTimeout(timer)
+  }, [updated])
   const online = connection === 'connected'
   const sending = !!busy && busy !== 'stop'
   const state = pendingStop
@@ -153,7 +163,7 @@ export function LocationPanel() {
             ? '只有配对成功的两个人可以互相查看。你们各自选择何时开启，未开启时不会请求定位。'
             : !controller.secure
               ? '双人服务需使用 HTTPS。浏览器也需通过 HTTPS 打开，局域网 HTTP 体验页无法共享位置。'
-              : '请检查网络并确认双人服务已升级到 V0.2.6 或更高版本。'}
+              : '请检查网络并确认双人服务已升级到 V0.2.7 或更高版本。'}
         </p>
         <button className="soft" onClick={() => open('pair')}>
           {unpaired ? '前往双人空间' : '查看连接'}
@@ -170,21 +180,18 @@ export function LocationPanel() {
           <b>{other.name}</b>
           <button
             className="geo-refresh"
-            aria-label="刷新对方位置"
-            disabled={refreshing}
+            aria-label={authorized ? '刷新并同步' : '刷新对方位置'}
+            disabled={!online || refreshing || !!busy}
             onClick={() =>
               run(async () => {
-                pull(Date.now())
-                await refresh()
+                setUpdated(false)
+                await controller.refresh(true)
+                setUpdated(true)
               })
             }
           >
             <RefreshCw />
-            {refreshing
-              ? '刷新中'
-              : lastPull && lastSync && lastSync >= lastPull && Date.now() - lastPull < 2500
-                ? '已刷新'
-                : '刷新'}
+            {refreshing ? '刷新中' : updated && !error ? '已刷新' : authorized ? '刷新并同步' : '刷新'}
           </button>
         </div>
         {partner ? (
@@ -192,8 +199,12 @@ export function LocationPanel() {
         ) : (
           <div className="geo-waiting">
             <MapPin />
-            <b>暂时没有可查看的位置</b>
-            <small>对方开启共享并更新后，这里会显示最新位置。</small>
+            <b>{sharing.otherAvailable ? '有新的位置可查看' : '暂时没有可查看的位置'}</b>
+            <small>
+              {sharing.otherAvailable
+                ? '点击上方刷新，查看对方最近一次共享的位置。'
+                : '位置 3 分钟后自动隐藏。请等对方再次打开位置面板或刷新。'}
+            </small>
           </div>
         )}
         {partner && mine && (
@@ -203,7 +214,11 @@ export function LocationPanel() {
           </div>
         )}
         <small className="geo-foot">
-          {online ? '刷新只查看已共享的位置，不会启动对方的定位。' : '连接已中断，暂时无法确认最新位置。'}
+          {!online
+            ? '连接已中断，暂时无法确认最新位置。'
+            : authorized
+              ? '刷新会同步你的位置，不会启动对方的定位。'
+              : '刷新只查看对方已共享的位置，不会启动任何一方的定位。'}
         </small>
       </section>
       <section className="geo-card geo-me" data-testid="location-mine">
@@ -214,15 +229,16 @@ export function LocationPanel() {
             {state}
           </span>
         </div>
-        {mine && <Position point={mine} />}
         {!!activeUntil && !pendingStop && (
           <>
             <small>
               {authorized
-                ? '共享至 ' + until + ' · 仅在前台约每分钟更新'
+                ? '共享至 ' + until + ' · 仅在打开本页或刷新时更新'
                 : '本次共享由其他页面开启或已在本机暂停。可随时停止。'}
             </small>
-            {authorized && !mine && <small>上次位置已隐藏，正在等待新位置。</small>}
+            {authorized && !mine && !sending && !refreshing && (
+              <small>上次位置已隐藏，点「刷新并同步」可再次分享。</small>
+            )}
             {authorized && sharing.useTencent && <small>已允许腾讯地图解析地址</small>}
           </>
         )}
@@ -237,16 +253,6 @@ export function LocationPanel() {
           </button>
         ) : activeUntil || sending ? (
           <div className="geo-actions">
-            {authorized && (
-              <button
-                className="soft"
-                disabled={!!busy || !online}
-                onClick={() => void controller.publish(true)}
-              >
-                <LocateFixed />
-                {sending ? '定位中…' : '立即更新'}
-              </button>
-            )}
             <button className="geo-stop" onClick={() => void controller.stop()}>
               停止共享
             </button>
@@ -255,18 +261,19 @@ export function LocationPanel() {
           <Permission cancel={() => setConfirm(false)} />
         ) : (
           <>
-            <p>只在你选择的时间内共享，随时可以停止。</p>
+            <p>只在你选择的时间内共享，每次位置保留 3 分钟，随时可以停止。</p>
             <button className="primary" disabled={!online} onClick={() => setConfirm(true)}>
               <Navigation />
               开启位置共享
             </button>
           </>
         )}
+        {mine && <Position point={mine} />}
       </section>
       <small className="geo-note">
         <ShieldCheck />
         <span>
-          街道地址由地图服务估算，可能存在偏差。停止后对方下次同步会清除位置，已保存的副本无法收回。
+          每次位置最多显示 3 分钟，地址可能有偏差。停止后对方下次同步会清除位置，已保存的副本无法收回。
         </span>
       </small>
     </div>

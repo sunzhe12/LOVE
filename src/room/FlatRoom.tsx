@@ -4,6 +4,7 @@ import { defaultLooks } from '../lib/life'
 import { FlatOuting } from './FlatOuting'
 import { FlatCast, studioCamera } from './FlatCast'
 import { FlatCat } from './FlatCat'
+import { Ornament } from './Ornament'
 import cover from './cover.png'
 
 // Projection of the default 3D camera into a 400-unit square. Match the
@@ -93,6 +94,8 @@ export function FlatRoom({
   companionPhoto,
   place = 'home',
   appearance,
+  feelings,
+  decor,
   gift,
   giftFrom,
 }: RoomProps) {
@@ -171,6 +174,19 @@ export function FlatRoom({
           </g>
         </>
       )}
+      {!outing &&
+        decor?.map(
+          (obj, i) =>
+            obj && (
+              <g
+                key={i}
+                transform={i === 0 ? 'translate(80 295) scale(.428)' : 'translate(326 292) scale(.428)'}
+                style={{ filter: night ? 'brightness(.68)' : undefined }}
+              >
+                <Ornament {...obj} />
+              </g>
+            ),
+        )}
       <g
         transform={outing ? 'translate(200 277) scale(1.34) translate(-200 -288)' : undefined}
         className="hnroom-cast"
@@ -180,6 +196,8 @@ export function FlatRoom({
         <FlatCast
           appearance={appearance ?? defaultLooks}
           daily={daily}
+          feelings={feelings}
+          zoom={camera.zoom}
           action={action}
           treat={(left) => (
             <g transform="translate(-10 -5) scale(.26)">{left ? icon('picnic') : present('tea')}</g>
@@ -198,15 +216,17 @@ export function FlatRoom({
                 </g>
               </g>
             )}
-            <g transform={`translate(0 ${action === 'rest' || action === 'picnic' ? -68 : -78})`}>
-              <g className="hnroom-step" style={{ animationDuration: '2.1s' }}>
-                {(multiple ? [-1, 0, 1] : [0]).map((i) => (
-                  <g key={i} transform={`translate(${i * 14} ${i ? 5 : 0}) scale(${i ? 0.14 : 0.28})`}>
-                    <g className="hnroom-pulse">{icon('hug')}</g>
-                  </g>
-                ))}
+            {!feelings?.some(Boolean) && (
+              <g transform={`translate(0 ${action === 'rest' || action === 'picnic' ? -68 : -78})`}>
+                <g className="hnroom-step" style={{ animationDuration: '2.1s' }}>
+                  {(multiple ? [-1, 0, 1] : [0]).map((i) => (
+                    <g key={i} transform={`translate(${i * 14} ${i ? 5 : 0}) scale(${i ? 0.14 : 0.28})`}>
+                      <g className="hnroom-pulse">{icon('hug')}</g>
+                    </g>
+                  ))}
+                </g>
               </g>
-            </g>
+            )}
           </g>
         )}
       </g>

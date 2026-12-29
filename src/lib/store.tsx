@@ -22,13 +22,15 @@ import {
 } from './model'
 
 import type { Venue } from './memory'
-import type { LocationSnapshot } from './location'
+import { native, type LocationSnapshot } from './location'
 import { useSharing } from './sharing'
 export type Tab = 'home' | 'chat' | 'album' | 'room' | 'us'
 export type Panel =
   | 'echo'
   | 'collection'
   | 'scenes'
+  | 'decor'
+  | 'map'
   | 'routine'
   | 'keepsakes'
   | 'look'
@@ -61,6 +63,7 @@ export type Screen = {
   returnToEcho?: boolean
   invite?: string
   souvenir?: Souvenir
+  mapFor?: 'mine' | 'other' | 'photo'
   venue?: Venue
   visit?: (next: Venue) => void
   id?: string
@@ -81,7 +84,9 @@ type Changes = {
   cursor: number
   hasMore: boolean
   location?: LocationSnapshot
+  decor?: boolean
   memoryWall?: boolean
+  photoPlaces?: boolean
   routines?: boolean
   personalization?: boolean
 }
@@ -207,7 +212,7 @@ async function writeLocal(inputRows: Entry[] | 'clear-samples', options: WriteOp
   return result
 }
 const shared = new Set<Kind>(['couple'])
-const personal = new Set<Kind>(['avatar', 'cover', 'look', 'cycleStatus', 'routine'])
+const personal = new Set<Kind>(['avatar', 'cover', 'look', 'cycleStatus', 'routine', 'decor'])
 function useStore() {
   const [session, setSession] = useState<Session | null>(() =>
     JSON.parse(localStorage.getItem('session') || 'null'),
@@ -217,6 +222,7 @@ function useStore() {
   const [members, setMembers] = useState<Member[]>(() => (session ? [] : localMembers()))
   const [today, setToday] = useState(iso())
   const [ready, setReady] = useState(false)
+  const [decorSupport, setDecorSupport] = useState(false)
   const [routineSupport, setRoutineSupport] = useState(false)
   const [connection, setConnection] = useState<'offline' | 'connected' | 'loading'>('loading')
   const [tab, setTab] = useState<Tab>('home')
@@ -231,6 +237,7 @@ function useStore() {
   const [viewVersion, newView] = useState(0)
   const [roomId, setRoomId] = useState('')
   const [wallSupport, setWallSupport] = useState(false)
+  const [placeSupport, setPlaceSupport] = useState(false)
   const [toast, setToast] = useState('')
   const [personalSupport, setPersonalSupport] = useState(false)
   const [cycleRevision, refreshDiary] = useState(0)
@@ -300,7 +307,9 @@ function useStore() {
     setCycleSyncFailed(false)
     active.current = next?.token
     setReady(false)
+    setDecorSupport(false)
     setWallSupport(false)
+    setPlaceSupport(false)
     setRoutineSupport(false)
     setConnection('loading')
     setMembers(next ? [] : localMembers())
@@ -379,12 +388,14 @@ function useStore() {
       try {
         while (!stop) {
           const requested = Date.now()
-          const endpoint = 'sync?after=' + cursor + (sharing.controller.secure ? '&location=1' : '')
+          const endpoint = 'sync?after=' + cursor + (sharing.controller.secure ? '&location=status' : '')
           const changes = await request<Changes>(endpoint, undefined, session)
           if (stop || !isCurrent(session)) return
           sharing.controller.receive(changes.location, requested)
           cursor = changes.cursor
+          setDecorSupport(changes.decor === true)
           setWallSupport(changes.memoryWall === true)
+          setPlaceSupport(changes.photoPlaces === true)
           setRoutineSupport(changes.routines === true)
           setPersonalSupport(changes.personalization === true)
           if (changes.records.length) {
@@ -745,6 +756,7 @@ function useStore() {
     cycleStatus,
     partnerStatus: owned('cycleStatus', other.id),
     setRoutine,
+    decorSupport: !session || decorSupport,
     canSaveRoutine: !session || routineSupport,
     looks,
     dress,
@@ -770,6 +782,7 @@ function useStore() {
     returnWithPhoto,
     roomId,
     canChooseSouvenir: !session || wallSupport,
+    canAddPlace: session ? placeSupport && sharing.controller.secure : native || window.isSecureContext,
     viewVersion,
     toast,
     notify,

@@ -62,6 +62,7 @@ test('局域网体验空间禁止共享位置和调用地图服务', async (t) =
   const { api, pair, read } = await serve(t, {}, 'test-trial')
   const [a, b] = await pair()
   assert.equal(await read(a), undefined)
+  await api('location', a, undefined, 403)
   await api('location', a, stop, 403)
   await api('address', b, {}, 403)
 })
@@ -70,11 +71,13 @@ test('位置仅在双方完成配对后、显式请求时可见，不经过记�
   const { api, pair, read } = await serve(t)
   for (const [path, body] of [
     [endpoint, undefined],
+    ['location', undefined],
     ['location', stop],
   ])
     await api(path, null, body, 401)
   const solo = await api('create', null, { name: '丙' })
   assert.equal(await read(solo.token), undefined)
+  await api('location', solo.token, undefined, 403)
   await api('location', solo.token, stop, 403)
   const [a, b] = await pair()
   const [outside] = await pair()
@@ -122,6 +125,37 @@ test('位置仅在双方完成配对后、显式请求时可见，不经过记�
   await api('leave', b, {})
   await api(endpoint, a, undefined, 401)
   await api('location', b, stop, 401)
+})
+
+test('常规同步只显式通知共享状态，地图坐标按需读取，撤回重试不拉取伴侣位置', async (t) => {
+  const { api, pair } = await serve(t)
+  const [a, b] = await pair()
+  async function status(token) {
+    const result = await api('sync?after=0&location=status', token)
+    assert.equal(result.cursor, 0)
+    assert.deepEqual(result.records, [])
+    assert.doesNotMatch(JSON.stringify(result.location), /latitude|longitude|accuracy|address|虚构/)
+    assert.equal(result.location.other, undefined)
+    assert.equal(result.location.mine, undefined)
+    return result.location
+  }
+  const initial = await status(a)
+  assert.equal(initial.otherExpiresAt, 0)
+  const shared = await api('location', a, start(initial.version))
+  const first = await status(b)
+  assert.equal(first.otherRef, shared.mineRef)
+  assert.equal(first.otherExpiresAt, shared.mine.expiresAt)
+  assert.ok(!JSON.stringify(first).includes(shared.version))
+  assert.deepEqual((await api('location', b)).other, shared.mine)
+  await api('location', b, start(first.version))
+  const next = await api('location', a, update(shared.version))
+  assert.notEqual((await status(b)).otherRef, first.otherRef)
+  assert.deepEqual((await api('location', b)).other, next.mine)
+  const withdrawn = await api('location?status=1', a, stop)
+  assert.equal(withdrawn.other, undefined)
+  assert.equal(withdrawn.mineRef, null)
+  assert.equal((await status(b)).otherRef, null)
+  assert.equal((await api('location', b)).other, null)
 })
 
 test('停止优先于迟到的开始和刷新，过期请求不会复活位置或延长共享时间', async (t) => {

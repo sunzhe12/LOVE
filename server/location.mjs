@@ -16,6 +16,7 @@ class Share {
   revision = 0
   activeUntil = 0
   point = null
+  ref = null
   timer
 
   stop() {
@@ -24,11 +25,15 @@ class Share {
     this.revision = 0
     this.activeUntil = 0
     this.point = null
+    this.ref = null
   }
 
   expire(now) {
     if (this.activeUntil && this.activeUntil <= now) this.stop()
-    else if (this.point && this.point.expiresAt <= now) this.point = null
+    else if (this.point && this.point.expiresAt <= now) {
+      this.point = null
+      this.ref = null
+    }
   }
 
   schedule() {
@@ -69,6 +74,9 @@ class Share {
       this.activeUntil = now + body.duration * 60_000
     }
     this.revision = start ? 1 : this.revision + 1
+    // Opaque point IDs let a status poll invalidate either map without exposing
+    // a coordinate, address or the partner's authorization version.
+    this.ref = randomUUID()
     this.point = {
       latitude,
       longitude,
@@ -90,15 +98,15 @@ export class LocationShares {
     this.geocoder = geocoder
   }
 
-  snapshot(member) {
-    return this.#access(member)
+  snapshot(member, statusOnly = false) {
+    return this.#access(member, undefined, statusOnly)
   }
 
-  write(member, body) {
-    return this.#access(member, body)
+  write(member, body, statusOnly = false) {
+    return this.#access(member, body, statusOnly)
   }
 
-  #access({ roomId, id }, body) {
+  #access({ roomId, id }, body, statusOnly) {
     const now = Date.now()
     let room = this.#rooms.get(roomId)
     if (!room) {
@@ -114,7 +122,7 @@ export class LocationShares {
     for (const share of room.values()) {
       // Check the deadline on access too, even if the event loop is busy.
       share.expire(now)
-      if (share !== mine) other = share.point
+      if (share !== mine) other = share
     }
     if (body) mine.write(body, now)
     return {
@@ -123,8 +131,10 @@ export class LocationShares {
       version: mine.version,
       revision: mine.revision,
       activeUntil: mine.activeUntil,
-      mine: mine.point,
-      other,
+      mineRef: mine.ref,
+      otherRef: other?.ref ?? null,
+      otherExpiresAt: other?.point?.expiresAt ?? 0,
+      ...(statusOnly ? {} : { mine: mine.point, other: other?.point ?? null }),
       geocoder: this.geocoder,
     }
   }

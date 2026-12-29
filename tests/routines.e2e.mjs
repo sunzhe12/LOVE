@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { setup } from './browser.mjs'
+import { pair, setup } from './browser.mjs'
 import { actions } from '../src/lib/model.ts'
 const withWebkit = process.argv.includes('--webkit')
 const { page, close, errors } = await setup({ withWebkit, serviceWorkers: 'block' })
@@ -14,19 +14,6 @@ const hour = async (p, ms) => {
   const local = new Date(ms).getTimezoneOffset()
   await p.clock.setFixedTime(new Date(ms + (date - local) * 60_000))
   await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
-}
-async function pair(p, name, invite) {
-  await tab(p, '我们')
-  await tap(p, '邀请另一半')
-  const panel = sheet(p)
-  if (invite) {
-    await tap(panel, '加入空间')
-    await panel.getByLabel('邀请码').fill(invite)
-  }
-  await panel.locator('summary').tap()
-  await panel.getByLabel('服务地址').fill(new URL(p.url()).origin)
-  await panel.getByLabel('我的昵称').fill(name)
-  await tap(panel, invite ? '确认加入' : '生成邀请码')
 }
 async function wear(p, color) {
   await tap(sheet(p), color)
@@ -106,6 +93,9 @@ try {
   await tap(a, '回忆')
   await scene(a, 'memory')
   await a.getByTestId('room-echo').waitFor()
+  const originalPhoto = await a.locator('.focus-photo b').textContent()
+  const originalVenue = await a.locator('.scene').getAttribute('data-place')
+  const originalGift = await a.getByTestId('room-echo').textContent()
   const selectedActions = a.locator('.actions [aria-pressed="true"]')
   assert.equal(await selectedActions.count(), 0, '礼物播放期间不高亮其他动作')
   await tap(a, '日常')
@@ -122,8 +112,12 @@ try {
     await scene(a, 'memory')
     assert.equal(await selectedActions.textContent(), name)
   }
+  assert.equal(await a.locator('.scene').getAttribute('data-place'), 'home')
   await tap(a, '回到照片原来的动作')
   await a.getByTestId('room-echo').waitFor()
+  assert.equal(await a.locator('.focus-photo b').textContent(), originalPhoto)
+  assert.equal(await a.locator('.scene').getAttribute('data-place'), originalVenue)
+  assert.equal(await a.getByTestId('room-echo').textContent(), originalGift)
   await a.setViewportSize({ width: 390, height: 844 })
   await tap(a, '日常')
   await hour(a, now)

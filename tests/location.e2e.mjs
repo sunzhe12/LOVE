@@ -6,6 +6,7 @@ import { setup } from './browser.mjs'
 const withWebkit = process.argv.includes('--webkit')
 const address = '上海市示例街道1号'
 let lookups = 0
+const tileRequests = []
 const { page, close, errors } = await setup({
   withWebkit,
   serviceWorkers: 'block',
@@ -28,8 +29,19 @@ const second = { latitude: 31.218735, longitude: 121.672118, accuracy: 24 }
 async function phone(width, height, coords) {
   const p = await page(width, height, 1, withWebkit)
   await p.clock.install()
-  const writes = []
+  // Exercise Leaflet and its zoom controls, keeping the simulated positions
+  // local. No URL containing even test tile indices reaches the public service.
+  await p.route('https://tile.openstreetmap.org/**', async (route) => {
+    const url = new URL(route.request().url())
+    tileRequests.push(Number(url.pathname.split('/')[1]))
+    await route.fulfill({ path: 'public/app-192.png', contentType: 'image/png' })
+  })
+  const writes = [],
+    reads = []
   p.on('request', (r) => {
+    if (r.method() === 'GET' && new URL(r.url()).pathname === '/api/location') reads.push(r)
+    if (r.method() === 'GET' && new URL(r.url()).pathname === '/api/sync')
+      assert.notEqual(new URL(r.url()).searchParams.get('location'), '1', '常规同步不能请求完整坐标')
     if (r.method() === 'POST' && new URL(r.url()).pathname === '/api/location')
       writes.push(r.postDataJSON())
   })
@@ -60,7 +72,7 @@ async function phone(width, height, coords) {
   }, coords)
   await p.reload()
   await p.locator('.banner').waitFor()
-  return { p, writes }
+  return { p, writes, reads }
 }
 
 async function connect(p, name, invite) {
@@ -117,7 +129,7 @@ async function privacy(p) {
 }
 
 try {
-  const { p: a, writes: aWrites } = await phone(320, 568, first)
+  const { p: a, writes: aWrites, reads: aReads } = await phone(320, 568, first)
   const { p: b, writes: bWrites } = await phone(390, 844, second)
   await tap(a.getByRole('navigation'), '我们')
   await tap(a, '位置共享')
@@ -163,28 +175,42 @@ try {
   assert.equal(start.address, '')
   assert.equal(lookups, 0, '未勾选地址解析不能调用地图服务')
   await position(mine(a), first)
-  await position(other(b), first)
+  await other(b).getByText('有新的位置可查看').waitFor()
+  assert.ok(!(await other(b).innerText()).includes(first.latitude.toFixed(6)), '状态通知不拉取坐标')
   assert.equal(await other(b).getByRole('button', { name: '停止共享' }).count(), 0)
   const before = await calls(a)
   await Promise.all([
-    b.waitForResponse((r) => new URL(r.url()).pathname === '/api/sync' && r.ok()),
+    b.waitForResponse((r) => new URL(r.url()).pathname === '/api/location' && r.ok()),
     tap(sheet(b), '刷新对方位置'),
   ])
+  await position(other(b), first)
   assert.deepEqual(await calls(a), before, '对方刷新不应唤起本人设备定位')
   assert.deepEqual(await calls(b), [], '查看位置无需开放自己的定位')
   assert.equal(bWrites.length, 0)
   await a.evaluate((coords) => {
     window.mockGPS.coords = coords
   }, moved)
-  await post(a, 'update', '立即更新')
+  await post(a, 'update', '刷新并同步')
+  await other(b).getByText('有新的位置可查看').waitFor()
+  await tap(sheet(b), '刷新对方位置')
   await position(other(b), moved)
   assert.ok((await calls(a)).every(Boolean), '应请求高精度定位')
-  // Advance the sending device alone. The server and the other phone keep
-  // real time. No refresh button should be required for this publication.
-  const tick = await publish(a, 'update', () => a.clock.fastForward(65_000))
-  assert.equal(tick.latitude, moved.latitude)
+  const idle = [aReads.length, aWrites.length, await calls(a)]
+  await Promise.all([
+    a.waitForResponse((r) => new URL(r.url()).searchParams.get('location') === 'status' && r.ok()),
+    a.clock.fastForward(65_000),
+  ])
+  assert.deepEqual(
+    [aReads.length, aWrites.length, await calls(a)],
+    idle,
+    '定时同步不能定位、上传或读取位置',
+  )
+  await tap(sheet(a), '关闭')
+  const reopened = await publish(a, 'update', () => open(a))
+  assert.equal(reopened.latitude, moved.latitude)
+  assert.equal((await calls(a)).length, idle[2].length + 1)
   assert.equal(lookups, 0)
-  console.log('默认关闭、拒绝授权、二次确认、单向共享、手动与定时刷新通过')
+  console.log('默认关闭、拒绝授权、二次确认、单向刷新、进入面板更新和无定时定位通过')
 
   await b.reload()
   await open(b)
@@ -197,8 +223,9 @@ try {
   assert.equal(published.address, address)
   assert.equal(lookups, 1)
   await mine(b).filter({ hasText: address }).waitFor()
-  await other(a).filter({ hasText: address }).waitFor()
   await position(other(b), moved)
+  await post(a, 'update', '刷新并同步')
+  await other(a).filter({ hasText: address }).waitFor()
   await privacy(a)
   await privacy(b)
   console.log('独立同意地址解析、模拟街道地址、两端互相可见与小屏布局通过')
@@ -207,7 +234,7 @@ try {
   await a.evaluate(() => {
     window.mockGPS.mode = 'hold'
   })
-  await tap(sheet(a), '立即更新')
+  await tap(sheet(a), '刷新并同步')
   await a.waitForFunction(() => !!window.mockGPS.release)
   await post(a, 'stop', '停止共享')
   const sent = aWrites.length
@@ -221,8 +248,27 @@ try {
   await open(a)
   await other(a).filter({ hasText: address }).waitFor()
   assert.deepEqual(await calls(a), [], '重新打开不能自动恢复已经停止的共享')
+  assert.equal(tileRequests.length, 0, '未打开地图不应请求瓦片')
+  await tap(other(a), '查看地图 · ' + address)
+  const map = a.getByRole('dialog', { name: '地图', exact: true })
+  await map.locator('.leaflet-tile-loaded').first().waitFor()
+  await map.locator('.street-dot').waitFor()
+  const zoom = tileRequests[0]
+  assert.ok(Number.isInteger(zoom))
+  await tap(map, '放大地图')
+  await map
+    .locator('.leaflet-tile-loaded[src*="org/' + (zoom + 1) + '/"]')
+    .first()
+    .waitFor()
+  assert.ok(tileRequests.includes(zoom + 1), '放大后加载下一层街道地图')
+  assert.deepEqual(await calls(a), [], '打开和缩放地图不会定位')
   await post(b, 'stop', '停止共享')
+  await map.getByText(/该位置已更新、撤回或过期/).waitFor()
+  await map.locator('.street-surface').waitFor({ state: 'detached' })
+  assert.ok(!(await map.innerText()).includes(address))
+  await tap(map, '返回')
   await other(a).filter({ hasText: address }).waitFor({ state: 'hidden' })
+  console.log('按需打开街道地图、放大和查看中撤回通过')
   await b.reload()
   await open(b)
   assert.deepEqual(await calls(b), [])
@@ -238,6 +284,7 @@ try {
   await tap(sheet(b), '15 分钟')
   const short = await post(b, 'start', '确认并共享')
   assert.equal(short.duration, 15)
+  await tap(sheet(a), '刷新对方位置')
   await position(other(a), second)
   await a.context().setOffline(true)
   await a.clock.fastForward(181000)
@@ -266,14 +313,15 @@ try {
   const coarse = await post(b, 'start', '确认并共享')
   assert.equal(coarse.duration, 480)
   assert.equal(coarse.address, '')
+  await tap(sheet(a), '刷新对方位置')
   await other(a).getByText('大致位置', { exact: true }).waitFor()
   assert.equal(lookups, previous, '定位精度不足时不查街道')
   await tap(sheet(b), '关闭')
-  await tap(b, '查看位置共享')
+  await publish(b, 'update', () => tap(b, '查看位置共享'))
   await b.evaluate(() => {
     window.mockGPS.mode = 'deny'
   })
-  await publish(b, 'stop', () => tap(sheet(b), '立即更新'))
+  await publish(b, 'stop', () => tap(sheet(b), '刷新并同步'))
   await mine(b)
     .getByText(/定位权限已撤销/)
     .waitFor()

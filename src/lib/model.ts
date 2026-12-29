@@ -32,8 +32,13 @@ export type Phase = 'period' | 'follicular' | 'luteal' | 'unknown'
 export type Gift = 'tea' | 'flower' | 'star'
 export type Souvenir =
   'shell' | 'bag' | 'cake' | 'case' | 'heart' | 'camera' | 'vinyl' | 'moon' | 'paw' | 'flower'
+export type PhotoPlace = { latitude: number; longitude: number; name: string; accuracy?: number }
 export type Data = {
   avatar: { image: string; style: number }
+  decor: {
+    item: 'bunny' | 'cactus' | 'star' | 'balloons' | 'none'
+    color: 'peach' | 'mint' | 'lemon' | 'lilac'
+  }
   cover: { image: string }
   look: Look
   cycleStatus: { day: string; phase: Phase }
@@ -43,7 +48,15 @@ export type Data = {
   date: { text: string; date: string; yearly: boolean }
   wish: { text: string; date: string; done: boolean }
   message: { text: string }
-  photo: { text: string; date: string; image: string; action: Action; label: string; souvenir?: Souvenir }
+  photo: {
+    text: string
+    date: string
+    image: string
+    action: Action
+    label: string
+    souvenir?: Souvenir
+    place?: PhotoPlace
+  }
   mood: { text: string; mood: string }
 }
 export type Kind = keyof Data
@@ -118,6 +131,15 @@ export function seed(): Entry[] {
   add('message', { text: '下次去海边，我们也带上小橘吧 🐾' }, 6, true)
   add('mood', { mood: '开心', text: '和你散步的傍晚，风都是甜的。' }, 2)
   add('mood', { mood: '想你', text: '想快点见到你，一起去吃好吃的。' }, 1, true)
+  // Illustrative check-ins only on labeled samples in the local demo.
+  const demoPlaces: (PhotoPlace | undefined)[] = [
+    { name: '厦门 · 环岛路', latitude: 24.4329, longitude: 118.1322 },
+    { name: '上海 · 武康路', latitude: 31.2042, longitude: 121.4381 },
+    undefined,
+    { name: '京都 · 鸭川', latitude: 35.0042, longitude: 135.7721 },
+    { name: '上海 · 武康路', latitude: 31.2037, longitude: 121.4382 },
+    { name: '巴黎 · 卢森堡公园', latitude: 48.8462, longitude: 2.3372 },
+  ]
   const samples: [string, Action, string][] = [
     ['海边的落日', 'walk', '海边'],
     ['周末的下午茶', 'picnic', '甜品'],
@@ -131,6 +153,7 @@ export function seed(): Entry[] {
       'photo',
       {
         image: '/art/photo' + i + '.webp',
+        ...(demoPlaces[i] ? { place: demoPlaces[i] } : {}),
         date: shift(today, -[0, 1, 3, 6, 14, 21][i]),
         text,
         action,

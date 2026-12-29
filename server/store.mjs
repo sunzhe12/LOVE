@@ -298,7 +298,17 @@ export class Store {
       records.push(unpack(row))
       cursor = row.seq
     }
-    return { members, records, cursor, hasMore, routines: true, personalization: true, memoryWall: true }
+    return {
+      members,
+      records,
+      cursor,
+      hasMore,
+      routines: true,
+      personalization: true,
+      memoryWall: true,
+      decor: true,
+      photoPlaces: true,
+    }
   }
 
   chargeAI(limit) {

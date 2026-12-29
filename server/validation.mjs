@@ -58,12 +58,13 @@ function image(value, jpegOnly = false) {
 
 const schema = {
   message: ['text'],
-  photo: ['image', 'text', 'date', 'action', 'label', 'souvenir'],
+  photo: ['image', 'text', 'date', 'action', 'label', 'souvenir', 'place'],
   date: ['text', 'date', 'yearly'],
   wish: ['text', 'done', 'date'],
   mood: ['text', 'mood'],
   couple: ['date'],
   echo: ['photoId', 'companionId', 'gift', 'text'],
+  decor: ['item', 'color'],
   routine: ['weekday', 'weekend'],
   avatar: ['image', 'style'],
   cover: ['image'],
@@ -75,7 +76,7 @@ const actions = ['hug', 'dance', 'picnic', 'walk', 'photo', 'rest']
 const souvenirs = ['shell', 'bag', 'cake', 'case', 'heart', 'camera', 'vinyl', 'moon', 'paw', 'flower']
 const validId = (value) => typeof value === 'string' && /^[A-Za-z0-9_-]{1,96}$/.test(value)
 const validSeq = (value) => Number.isSafeInteger(value) && value >= 0
-export const personalKinds = new Set(['routine', 'avatar', 'cover', 'look', 'cycleStatus'])
+export const personalKinds = new Set(['decor', 'routine', 'avatar', 'cover', 'look', 'cycleStatus'])
 const personalId = new RegExp('^(' + [...personalKinds].join('|') + ')_[0-9a-f-]{36}$')
 const activities = new Set(['auto', 'work', 'read', 'tea', 'music', 'nap'])
 
@@ -123,6 +124,10 @@ export function validateRecord(body, memberId) {
     if (data.image !== '') image(data.image, true)
   }
   if (kind === 'cover') image(data.image, true)
+  if (kind === 'decor') {
+    check(['bunny', 'cactus', 'star', 'balloons', 'none'].includes(data.item), '摆件无效')
+    check(['peach', 'mint', 'lemon', 'lilac'].includes(data.color), '摆件颜色无效')
+  }
   if (kind === 'look') {
     check(['brown', 'black', 'honey'].includes(data.hair), '发色无效')
     check(['rose', 'mint', 'sky', 'lilac', 'orange'].includes(data.outfit), '服装颜色无效')
@@ -144,6 +149,17 @@ export function validateRecord(body, memberId) {
     string(data.label, 100, true)
     check(actions.includes(data.action), '未知动作')
     if (data.souvenir !== undefined) check(souvenirs.includes(data.souvenir), '未知纪念物')
+    if (data.place !== undefined) {
+      keys(data.place, ['latitude', 'longitude', 'name', 'accuracy'])
+      const { latitude, longitude, name, accuracy } = data.place
+      check(Number.isFinite(latitude) && Math.abs(latitude) <= 90, '打卡纬度无效')
+      check(Number.isFinite(longitude) && Math.abs(longitude) <= 180, '打卡经度无效')
+      check(
+        accuracy === undefined || (Number.isFinite(accuracy) && accuracy >= 0 && accuracy <= 100000),
+        '打卡精度无效',
+      )
+      check(string(name, 80) === name && !/[\x00-\x1f\x7f]/.test(name), '地点名称无效')
+    }
   }
   if (kind === 'echo') check(['tea', 'flower', 'star'].includes(data.gift), '未知礼物')
 }

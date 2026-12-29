@@ -6,6 +6,8 @@ import type { Look } from '../lib/life'
 import type { Action, Gift } from '../lib/model'
 import { venues, type Venue } from '../lib/memory'
 import { FlatRoom } from './FlatRoom'
+import type { Decor } from './decor'
+import { playHint, sprinkle } from './play'
 
 export type RoomProps = {
   place?: Venue
@@ -20,6 +22,8 @@ export type RoomProps = {
   gift?: Gift
   giftFrom?: 0 | 1
   appearance?: Look[]
+  feelings?: string[]
+  decor?: (Decor | undefined)[]
   onTap?: () => void
 }
 
@@ -119,7 +123,13 @@ export default function RoomScene(props: RoomProps) {
     )
     const called = !!props.catCall && props.catCall !== before.catCall
     if (called) engine.callCat()
-    if (changed || dressed || called || props.focus !== before.focus) wake.current()
+    const styled = [0, 1].some(
+      (i) =>
+        before.feelings?.[i] !== props.feelings?.[i] ||
+        before.decor?.[i]?.item !== props.decor?.[i]?.item ||
+        before.decor?.[i]?.color !== props.decor?.[i]?.color,
+    )
+    if (changed || dressed || called || styled || props.focus !== before.focus) wake.current()
   }, [props])
 
   useEffect(() => {
@@ -176,6 +186,10 @@ export default function RoomScene(props: RoomProps) {
     wake.current()
   }
 
+  function touch(x?: number, y?: number) {
+    if (mount.current && props.focus === undefined) sprinkle(mount.current, props.place ?? 'home', x, y)
+    props.onTap?.()
+  }
   return (
     <div
       ref={mount}
@@ -194,7 +208,7 @@ export default function RoomScene(props: RoomProps) {
       tabIndex={0}
       aria-label={
         (mode === '3d' ? '3D ' + destination + '，左右滑动旋转，' : destination + '固定视角，') +
-        (props.focus === undefined ? '点空处重播' : '点空处回到全景')
+        (props.focus === undefined ? playHint[props.place ?? 'home'] + '并重播' : '点空处回到全景')
       }
       onPointerDown={(e) => {
         tap.current = null
@@ -231,14 +245,14 @@ export default function RoomScene(props: RoomProps) {
         // A horizontal camera drag can also synthesize a click.
         const gesture = tap.current
         tap.current = null
-        if (e.detail === 0) return props.onTap?.()
+        if (e.detail === 0) return touch()
         if (!gesture) return
-        props.onTap?.()
+        touch(gesture.startX, gesture.startY)
       }}
       onKeyDown={(e) => {
         if (e.key === ' ' || e.key === 'Enter') {
           e.preventDefault()
-          props.onTap?.()
+          touch()
         }
         if (mode === '3d' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
           e.preventDefault()
@@ -247,7 +261,22 @@ export default function RoomScene(props: RoomProps) {
         }
       }}
     >
-      {mode !== '3d' && <FlatRoom {...props} />}
+      {mode !== '3d' ? (
+        <FlatRoom {...props} />
+      ) : (
+        [0, 1].map((i) => (
+          <span
+            className="actor-feeling"
+            data-mood={props.feelings?.[i] || undefined}
+            hidden
+            aria-hidden="true"
+            key={i}
+          >
+            {props.feelings?.[i]}
+          </span>
+        ))
+      )}
+      <div className="play-effects" key={props.place} aria-hidden="true" />
     </div>
   )
 }

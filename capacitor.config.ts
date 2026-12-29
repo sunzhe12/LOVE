@@ -5,6 +5,7 @@ const config: CapacitorConfig = {
   appName: '恋屿',
   webDir: 'dist',
   loggingBehavior: 'none',
+  appendUserAgent: 'Heartnest/0.2.7 (+https://github.com/sunzhe12/LOVE)',
   backgroundColor: '#faf9f6',
   ios: { contentInset: 'never' },
 }

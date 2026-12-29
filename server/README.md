@@ -50,10 +50,12 @@ node --test server/*.test.mjs
 | POST /api/join | 否 | `{name,invite}` | `{token,roomId,memberId}` |
 | POST /api/invite | 需 | `{}` | `{invite,expiresAt}`，重新生成会立即作废旧码 |
 | POST /api/profile | 需 | `{name,gender?}` | `{id,name,gender}`，只改本人资料，昵称最长 32 |
-| GET /api/sync?after=0 | 需 | after 为非负整数，默认 0 | `{members:[{id,name,gender?}],records,cursor,hasMore,routines:true,personalization:true,memoryWall:true}`，仅本人条目含 gender |
-| GET /api/sync?after=0&location=1 | 需 | 配对后显式请求位置快照 | 同上，已配对时附加 `location`，不改变记录游标 |
+| GET /api/sync?after=0 | 需 | after 为非负整数，默认 0 | `{members:[{id,name,gender?}],records,cursor,hasMore,routines:true,personalization:true,memoryWall:true,decor:true,photoPlaces:boolean}`，仅本人条目含 gender |
+| GET /api/sync?after=0&location=status | 需 | V0.2.7 请求共享状态 | 已配对时附加 `location` 元数据，不包含临时共享坐标，不改变记录游标 |
+| GET /api/location | 需 | 已配对，主动打开面板或刷新 | 双方的最新有效位置及共享状态 |
+| GET /api/sync?after=0&location=1 | 需 | 兼容 V0.2.6 客户端 | 已配对时附加完整位置快照 |
 | POST /api/address | 需 | 已配对，`{latitude,longitude,version}` | `{address}`，查找失败返回空字符串 |
-| POST /api/location | 需 | 已配对，操作为 `start`、`update` 或 `stop` | 本人操作完成后的最新位置快照 |
+| POST /api/location | 需 | 已配对，操作为 `start`、`update` 或 `stop` | 本人操作完成后的最新位置快照，附加 `?status=1` 仅返回状态 |
 | POST /api/record | 需 | `{id,kind,data}` 或 `{id,kind,deleted:true}`，可选条件见下文 | 一条包含服务端版本信息的记录 |
 | POST /api/ai | 需 | `{task,text}`，task 取 summary、post、caption、plan 之一，文字最长 4,000 | `{text}` |
 | POST /api/leave | 需 | `{}` | `{ok:true}`，解散空间并删除服务端双方成员和记录 |
@@ -64,11 +66,12 @@ node --test server/*.test.mjs
 | --- | --- | --- |
 | message | `{text}`，1 至 1500 | 原作者 |
 | mood | `{mood,text}`，mood 1 至 16，text 可空 | 原作者 |
-| photo | `{image,text,date,action,label,souvenir?}`，text 和 label 可为空字符串，label 最长 100 | 原作者 |
+| photo | `{image,text,date,action,label,souvenir?,place?}`，text 和 label 可为空字符串，label 最长 100 | 原作者 |
 | wish | `{text,date,done}`，date 可为空字符串，done 为布尔值 | 原作者，包括勾选完成 |
 | date | `{text,date,yearly}`，yearly 为布尔值 | 原作者 |
 | couple | `{date}` | 双方 |
 | echo | `{photoId,companionId,gift,text}`，text 最长 160，可空。没有附图时传 `companionId: ""` | 回应作者 |
+| decor | `{item,color}`，每人固定一个摆件位。须提交 ifSeq | 仅本人写入，双方可见 |
 | routine | `{weekday,weekend}`，两个各含五个活动的数组。须提交 ifSeq | 仅该成员写入，双方可见 |
 | avatar | `{image,style}`，JPEG 或空字符串，内置样式编号 0、2 或 4 | 本人 |
 | cover | `{image}`，JPEG | 本人 |
@@ -79,13 +82,21 @@ node --test server/*.test.mjs
 
 除消息和回应外 text 最长 500。日期使用存在的 `YYYY-MM-DD`。照片以 JPEG、PNG 或 WebP 的 Base64 Data URL 内嵌。接口检查类型、编码和文件头，不会重新解码图像。动作支持 `hug`、`dance`、`picnic`、`walk`、`photo`、`rest`。礼物支持 `tea`、`flower`、`star`。单条请求最大 3 MiB，含 Base64 膨胀和 JSON。
 
-### V0.2.6 自愿共享位置
+### V0.2.7 照片地点与双人布置
 
-双方分别决定是否开启。读取对方主动共享的位置无须自己先提供坐标。普通 `sync` 不会附带位置。新客户端在同步请求中加上 `location=1`，收到 `location` 快照后才可开始共享。单人空间或旧版服务器会省略快照，客户端应关闭入口或说明原因。
+- `photoPlaces: true` 表示支持在照片记录里附加可选的 `place: {latitude,longitude,name,accuracy?}`。经纬度为 WGS84 十进制度，精度可省略，范围为 0 到 100,000 米。地名 1 至 80 个字符。由作者选择和保存，配对双方均可查看，局域网演示模式禁用。不会从临时位置共享自动生成。移除地点时按照片当前版本提交完整数据，省略 `place`。已备份的数据库仍可能含有移除前的地点。
+- `decor: true` 支持每人一个摆件，`item` 可选 `bunny`、`cactus`、`star`、`balloons` 或 `none`，`color` 可选 `peach`、`mint`、`lemon` 或 `lilac`。服务端只收选项，不收模型、脚本或空间坐标。心情表情由当日最新的本人心情记录派生，不新增行为跟踪。
+- 以上两项沿用原表结构。两台设备请一起升级。详情参见[小屋与足迹](../docs/小屋与足迹.md)。
 
-- 快照字段为 `{serverNow,serial,version,revision,activeUntil,mine,other,geocoder}`。时间均为 Unix 毫秒。只有本人能看到自己的共享截止时间 `activeUntil` 和操作版本 `version`。关闭时截止时间为 0。`geocoder` 仅表示服务器是否已配置地址服务。
+### V0.2.7 按需共享位置
+
+双方分别决定是否开启。首次确认时定位一次。有本次授权的页面只在本人打开位置面板或点击「刷新并同步」时再次定位。另一方可以只查看，每次手动刷新都无法唤起对方设备。无定时或后台定位。
+
+- 普通 `sync` 默认不返回临时共享信息。新客户端用 `location=status` 检查状态，读取 `GET /api/location` 才拉取完整快照。旧客户端使用的 `location=1` 仍可请求完整快照。请同时升级两端。新客户端连接旧服务时，缺少共享状态支持就会禁用此功能。
+- 状态字段为 `{serverNow,serial,version,revision,activeUntil,mineRef,otherRef,otherExpiresAt,geocoder}`。时间均为 Unix 毫秒。只有本人能看到自己的授权截止时间 `activeUntil` 和操作版本 `version`。关闭时截止时间为 0。`geocoder` 表示服务器是否已配置地址解析。
+- `mineRef`、`otherRef` 是每次成功发布时生成的随机点位标识，失效时为 `null`。点位变化时客户端清除旧地图，待用户主动刷新。若状态通知先于地图请求返回，只有标识仍一致的点位才可显示。`otherExpiresAt` 是对方最新点位的截止时间，无有效位置时为 0。状态通知不含坐标、精度和地址。用户另行保存在照片上的地点按照片记录同步。
 - 客户端先比较 `serverNow`，同毫秒再按服务进程内递增的 `serial` 接受更新的快照。`revision` 为本人的位置更新序号，开启为 1，成功刷新加 1，点位过期保留，停止或到达时长上限归零。拒绝旧序号可以避免乱序覆盖。
-- `mine` 和 `other` 分别为本人及伴侣的最新有效位置。未开启、暂时没有新定位或已过期时为 `null`。有效位置由 `{latitude,longitude,accuracy,address,updatedAt,expiresAt}` 组成。坐标使用十进制度，纬度在 ±90°、经度在 ±180° 内。精度为 0 到 100,000 之间的米数。地址最长 300 个字符，不含控制字符，无法解析时传空串。
+- 完整快照额外包含 `mine` 和 `other`，分别为本人及伴侣的最新有效位置。未开启、暂时没有新定位或已过期时为 `null`。有效位置由 `{latitude,longitude,accuracy,address,updatedAt,expiresAt}` 组成。坐标使用十进制度，纬度在 ±90°、经度在 ±180° 内。精度为 0 到 100,000 之间的米数。地址最长 300 个字符，不含控制字符，无法解析时传空串。
 - 位置请求体上限 4 KiB。服务端使用令牌确定身份，不接受客户端指定成员、空间、其他成员的操作版本或时间。
 
 | 操作 | POST /api/location 请求体 | 行为 |
@@ -94,16 +105,18 @@ node --test server/*.test.mjs
 | 刷新 | `{action:"update",version,revision,latitude,longitude,accuracy,address}` | 仅在共享期间用开始时返回的版本和当前序号更新本人位置。更新不会延长原定时长 |
 | 停止 | `{action:"stop"}` | 无须版本，立即清除本人的位置并更换版本。重复停止也会阻止已发出但尚未到达的开始请求 |
 
-服务端以收到位置时的时间为 `updatedAt`，`expiresAt` 取三分钟后与共享截止时间中较早的一项。一次定位过期后，在剩余授权时段内可以重新获取和上传。客户端断网也要按截止时间隐藏旧点位。断网时本机停止上传，服务器收到停止请求后才会撤回已共享的位置。未配对写入返回 `403 NOT_PAIRED`，版本已变或共享结束后的旧刷新返回 `409 CONFLICT`。客户端应重新同步，不能拿新版本自动重开。
+服务端以收到位置时的时间为 `updatedAt`，`expiresAt` 取三分钟后与共享截止时间中较早的一项。一次定位过期后，在剩余授权时段内可以重新获取和上传。客户端断网也要按截止时间隐藏旧点位。断网时本机停止上传，服务器收到停止请求后才会撤回已共享的位置。撤回及联网后的重试均用 `POST /api/location?status=1`，避免在重试时读取另一方的坐标。未配对写入返回 `403 NOT_PAIRED`，版本已变或共享结束后的旧刷新返回 `409 CONFLICT`。客户端应重新同步，不能拿新版本自动重开。
 
-位置仅由同一个服务进程在内存中保留最新点位，定时清除，读取时也检查过期。位置不会进入 `records`、SQLite 或数据库备份。解散空间、进程退出或重启均会移除共享状态。两台手机须使用同一服务进程。使用 HTTPS，并关闭代理、监控工具对敏感请求体及响应的记录。收到位置的人可能已复制或截图，停止共享无法收回这些副本。
+临时共享位置仅由同一个服务进程在内存中保留最新点位，定时清除，读取时也检查过期。临时点位不会进入 `records`、SQLite 或数据库备份。解散空间、进程退出或重启均会移除共享状态。两台手机须使用同一服务进程。使用 HTTPS，并关闭代理、监控工具对敏感请求体及响应的记录。收到位置的人可能已复制或截图，停止共享无法收回这些副本。
 
-**可选地址服务**　应用只在本人另行勾选、定位精度在 100 米内且系统未返回地址时调用 `POST /api/address`。请求体最多 1 KiB，每位成员每分钟最多 12 次。开始共享前也可为本次定位解析街道。必须提供本人最新共享版本。无地图配置返回 `503 NO_GEOCODER`，过时版本返回 `409 CONFLICT`。服务只将经纬度和必要的接口参数发给腾讯位置服务，按 GPS 坐标查询，不转发登录凭据或双人身份。禁止记录出站完整 URL，其中含密钥与坐标。地图方的数据处理规则由其自行制定。局域网试用服务禁用位置快照、发布与地址查询。
+**街道地图**　在位置面板点击「查看街道地图」才向 OpenStreetMap 请求地图图片。图片请求会透露所浏览区域和网络地址。查看地图无须开启腾讯地址解析，也不会触发设备定位。
+
+**可选地址服务**　临时共享时，应用只在本人另行勾选、定位精度在 100 米内且系统未返回地址时调用 `POST /api/address`。照片打卡可由用户单独请求地名，调用同一接口，无需开启位置共享。请求体最多 1 KiB，每位成员每分钟最多 12 次。开始共享前也可为本次定位解析街道。必须提供本人最新共享版本。无地图配置返回 `503 NO_GEOCODER`，过时版本返回 `409 CONFLICT`。服务只将经纬度和必要的接口参数发给腾讯位置服务，按 GPS 坐标查询，不转发登录凭据或双人身份。禁止记录出站完整 URL，其中含密钥与坐标。地图方的数据处理规则由其自行制定。局域网试用服务禁用位置快照、发布与地址查询。
 
 ### 个人资料和周期提醒
 
 - 请先备份旧库，再更新并重启服务。启动时自动为成员表增补 `gender` 列。旧账号和新账号都默认为 `unspecified`，也可选 `female` 或 `male`。旧客户端只改昵称时保留原设置。同步响应中的 `personalization: true` 表示支持这批接口。旧库中已有心愿和纪念日由当前记录上的 `memberId` 对应成员维护，历史版本未另存首发者。
-- `avatar`、`cover`、`look`、`cycleStatus` 与 `routine` 分别使用固定标识 `<kind>_<本人 memberId>`。每次写入、删除都要传 `ifSeq`，首次或删除后重建为 0，其余用当前有效记录的版本。不能指定编辑者。除封面外，配对双方均可读取这些记录。同步查询仅向所有者返回其封面，包含删除标记在内。
+- `avatar`、`cover`、`look`、`cycleStatus`、`decor` 与 `routine` 分别使用固定标识 `<kind>_<本人 memberId>`。每次写入、删除都要传 `ifSeq`，首次或删除后重建为 0，其余用当前有效记录的版本。不能指定编辑者。除封面外，配对双方均可读取这些记录。同步查询仅向所有者返回其封面，包含删除标记在内。
 - 周期默认关闭。选择女性不会自动创建提醒。自行开启后，客户端提交当前日期和阶段，服务端按本人固定标识覆盖旧摘要。记录不接收经期起止日期、经量、备注或历史列表。摘要日期用来判断提醒是否过期，阶段由客户端计算，服务端不作医学推断。仅凭可见的阶段和日期，接收者也可能推测到敏感信息。
 - 关闭时删除本人的 `cycleStatus`。为避免后台阶段刷新造成撤回失败，删除此项时允许携带较旧的正版本号。另一端下次同步会收到空数据删除标记。改为男性或未设置时，服务会在同一事务内撤回本人的提醒。服务不会清除对方已保存的副本或历史备份。性别资料、图片和阶段摘要均以明文存储于服务器，请使用可信的服务和 HTTPS。
 

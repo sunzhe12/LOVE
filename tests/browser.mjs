@@ -46,3 +46,18 @@ export async function setup(opts = {}) {
   }
   return { page, close, errors, browser }
 }
+
+export async function pair(p, name, invite) {
+  const tap = (scope, text) => scope.getByRole('button', { name: text, exact: true }).tap()
+  await tap(p.getByRole('navigation'), '我们')
+  await tap(p, '邀请另一半')
+  const panel = p.getByRole('dialog')
+  if (invite) {
+    await tap(panel, '加入空间')
+    await panel.getByLabel('邀请码').fill(invite)
+  }
+  await panel.locator('summary').tap()
+  await panel.getByLabel('服务地址').fill(new URL(p.url()).origin)
+  await panel.getByLabel('我的昵称').fill(name)
+  await tap(panel, invite ? '确认加入' : '生成邀请码')
+}

@@ -5,9 +5,7 @@ import {
   Clock3,
   Library,
   PersonStanding,
-  Grid2X2,
-  LayoutDashboard,
-  Search,
+  Paintbrush,
   Shirt,
   ChevronDown,
   Copy,
@@ -24,14 +22,28 @@ import {
   House,
   Smile,
 } from 'lucide-react'
-import { actions, draft, iso, relative, stamp, tasks, time, type Action, type Task } from './lib/model'
+import {
+  actions,
+  draft,
+  iso,
+  relative,
+  stamp,
+  tasks,
+  time,
+  moods as moodIcons,
+  type Action,
+  type Task,
+} from './lib/model'
 import { useApp, useTask, request, type Screen } from './lib/store'
 import { Avatar, Delete, Empty, Head } from './Home'
 import { DailyCaption } from './Routines'
 import { atHome, type Daily } from './lib/routines'
+import { PlaceMap } from './Maps'
 import { PhotoLife, Mini } from './Life'
 import { gifts } from './lib/life'
-import { souvenirs, souvenirFor, venues, venueFor, type Venue } from './lib/memory'
+import { souvenirs, souvenirFor, venues, venueFor, keepsake, type Venue } from './lib/memory'
+import { ownedDecor } from './room/decor'
+import { playHint } from './room/play'
 const Scene = lazy(() => import('./room/RoomScene'))
 
 const questions = [
@@ -259,97 +271,6 @@ export function Chat() {
   )
 }
 
-export function Album() {
-  const { photos, open, today, roomId } = useApp()
-  const target = useRef<HTMLButtonElement>(null)
-  useEffect(() => {
-    if (roomId) target.current?.scrollIntoView({ block: 'center' })
-  }, [roomId])
-  const [filter, setFilter] = useState('')
-  const [mosaic, setMosaic] = useState(() => localStorage.getItem('album-view') !== 'grid')
-  function toggleView() {
-    localStorage.setItem('album-view', mosaic ? 'grid' : 'mosaic')
-    setMosaic(!mosaic)
-  }
-  const query = filter.trim().toLowerCase()
-  const groups = new Map<string, typeof photos>()
-  let count = 0
-  for (const photo of photos) {
-    const { date, text, label, action } = photo.data
-    if (
-      query &&
-      ![text, label, date, relative(date, today), actions[action], souvenirs[souvenirFor(photo.data)]].some(
-        (value) => value.toLowerCase().includes(query),
-      )
-    )
-      continue
-    const month = date.slice(0, 7)
-    const group = groups.get(month)
-    if (group) group.push(photo)
-    else groups.set(month, [photo])
-    count++
-  }
-  return (
-    <section className={'album' + (mosaic ? ' mosaic' : '')}>
-      <Head
-        action={
-          <button className="primary" onClick={() => open('upload')}>
-            <ImagePlus />
-            添加照片
-          </button>
-        }
-      >
-        时光相册
-      </Head>
-      <div className="row album-search">
-        <Search aria-hidden="true" />
-        <input
-          type="search"
-          aria-label="搜索相册"
-          placeholder="搜索照片、日期或纪念物"
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-        />
-        <small>{count} 张</small>
-        <button
-          className="icon"
-          aria-label={mosaic ? '切换到网格视图' : '切换到拼图视图'}
-          onClick={toggleView}
-        >
-          {mosaic ? <Grid2X2 /> : <LayoutDashboard />}
-        </button>
-      </div>
-      {Array.from(groups, ([group, items]) => (
-        <div key={group} className="album-group">
-          <h3>{group.replace('-', ' 年 ')} 月</h3>
-          <div className="grid">
-            {items.map((row) => (
-              <button
-                key={row.id}
-                ref={row.id === roomId ? target : undefined}
-                className={row.id === roomId ? 'located' : undefined}
-                onClick={() => open('detail', { id: row.id })}
-              >
-                <img loading="lazy" src={row.data.image} alt={row.data.text || row.data.date} />
-                <b>{row.data.text || row.data.label}</b>
-                <small>{relative(row.data.date, today)}</small>
-              </button>
-            ))}
-          </div>
-        </div>
-      ))}
-      {!count &&
-        (query ? (
-          <button className="empty" onClick={() => setFilter('')}>
-            <X />
-            没有找到照片，清空搜索
-          </button>
-        ) : (
-          <Empty click={() => open('upload')}>添加第一张照片</Empty>
-        ))}
-    </section>
-  )
-}
 export function PhotoDetail({ id }: { id?: string }) {
   const { photos, me, navigate, open, pop, remove, life } = useApp()
   const item = photos.find((p) => p.id === id)
@@ -367,6 +288,7 @@ export function PhotoDetail({ id }: { id?: string }) {
         </small>
         <p>{data.text}</p>
       </div>
+      {data.place && <PlaceMap point={data.place} label={data.place.name} photoId={item.id} />}
       <PhotoLife photo={item} />
       <button className="primary" onClick={() => navigate('room', id)}>
         <House />去{place === 'home' ? '小屋' : venues[place]}看「
@@ -430,7 +352,12 @@ function RoomClock({ now, night, toggle }: { now: Date; night: boolean; toggle: 
   )
 }
 export function Room() {
-  const { photos, roomId, open, life, me, other, looks, members, rows, notify } = useApp()
+  const { photos, roomId, open, life, me, other, looks, members, rows, notify, moods, today } = useApp()
+  const feelings = members.map((member) => {
+    const current = moods.find((m) => m.memberId === member.id && iso(stamp(m)) === today)
+    return current ? moodIcons[current.data.mood] || '' : ''
+  })
+  const decor = members.map((member) => ownedDecor(rows, member.id)?.data)
   const now = useRoomTime()
   const [living, setLiving] = useState(!roomId)
   const [focus, setFocus] = useState<0 | 1>()
@@ -441,8 +368,10 @@ export function Room() {
   const selectedPhoto = life.images.get(roomId) || life.latest
   const photo =
     !living && requested ? photos.find((p) => venueFor(souvenirFor(p.data)) === requested) : selectedPhoto
-  const place = living ? 'home' : (requested ?? venueFor(photo && souvenirFor(photo.data)))
-  const [custom, setCustom] = useState<Action>()
+  // A gesture preview in the apartment must not filter the album to home
+  // photos. Restoring the original action also restores its venue and gift.
+  const [custom, setCustom] = useState<{ key: Action; home: boolean }>()
+  const place = living || custom?.home ? 'home' : (requested ?? venueFor(photo && souvenirFor(photo.data)))
   const [replay, setReplay] = useState(0)
   const [night, setNight] = useState(() => sessionStorage.getItem('room-light') === 'night')
   const controls = useRef<HTMLDivElement>(null)
@@ -497,7 +426,20 @@ export function Room() {
     callCat((n) => n + 1)
     notify('小猫听见了')
   }
-  const action = custom || photo?.data.action || (place === 'home' ? 'hug' : 'walk')
+  const action =
+    custom?.key ||
+    photo?.data.action ||
+    (place === 'home'
+      ? 'hug'
+      : place === 'concert'
+        ? 'dance'
+        : place === 'cafe'
+          ? 'picnic'
+          : place === 'camp'
+            ? 'rest'
+            : place === 'garden'
+              ? 'photo'
+              : 'walk')
   const echo = photo && life.echoes.get(photo.id)
   const linked = life.companion(echo)
   const gift = custom ? undefined : echo?.data.gift
@@ -519,9 +461,9 @@ export function Room() {
     replayScene()
   }
   function play(key: Action) {
-    if (living) setRequested('home')
+    if (living) setRequested(undefined)
     switchScene(false)
-    setCustom(key)
+    setCustom({ key, home: living || !!custom?.home })
     returnToRoom()
   }
   return (
@@ -540,15 +482,25 @@ export function Room() {
             <Avatar id={me.id} />
             <Avatar id={other.id} />
           </button>
-          <button
-            className="icon"
-            data-testid="look-open"
-            aria-label="换装"
-            title="换装"
-            onClick={() => open('look')}
-          >
-            <Shirt />
-          </button>
+          <div className="studio-edit">
+            <button
+              className="icon"
+              aria-label="布置小屋"
+              title="布置小屋"
+              onClick={() => open('decor', { visit })}
+            >
+              <Paintbrush />
+            </button>
+            <button
+              className="icon"
+              data-testid="look-open"
+              aria-label="换装"
+              title="换装"
+              onClick={() => open('look')}
+            >
+              <Shirt />
+            </button>
+          </div>
         </div>
         <RoomClock now={now} night={night} toggle={() => setNight(!night)} />
         <div className="scene-picker" role="group" aria-label="小屋模式">
@@ -574,6 +526,8 @@ export function Room() {
                 onTap={focus === undefined ? replayScene : () => setFocus(undefined)}
                 companionPhoto={linked?.data.image}
                 appearance={looks}
+                feelings={feelings}
+                decor={decor}
                 gift={daily ? undefined : gift}
                 giftFrom={members[0]?.id === from ? 0 : 1}
               />
@@ -597,6 +551,7 @@ export function Room() {
             <h2 aria-live="polite" title={caption}>
               {caption}
             </h2>
+            <small className="room-play-hint">{playHint[place]}</small>
           </div>
         )}
         <div className="room-tools">
@@ -623,7 +578,7 @@ export function Room() {
             <PersonStanding />
             动作
           </button>
-          <button onClick={() => open('upload')}>
+          <button onClick={() => open('upload', { souvenir: keepsake[place] })}>
             <ImagePlus />
             添加照片
           </button>
@@ -648,7 +603,7 @@ export function Room() {
           )}
         </div>
         <small className="room-gestures">
-          拖动旋转 · {focus === undefined ? '点空处重播' : '点空处回到全景'}
+          拖动旋转 · {focus === undefined ? playHint[place] : '点空处回到全景'}
         </small>
         {photo && (
           <button className="line focus-photo" onClick={() => open('detail', { id: photo.id })}>
@@ -705,7 +660,7 @@ export function Room() {
           <Empty
             click={() =>
               open('upload', {
-                souvenir: place === 'beach' ? 'shell' : place === 'mall' ? 'bag' : undefined,
+                souvenir: keepsake[place],
               })
             }
           >

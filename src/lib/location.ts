@@ -1,3 +1,4 @@
+import { meters } from './footprints'
 import { Capacitor } from '@capacitor/core'
 import { locateDevice, deviceAddress } from './deviceLocation'
 export type Fix = { latitude: number; longitude: number; accuracy: number; capturedAt: number }
@@ -9,8 +10,12 @@ export type LocationSnapshot = {
   version: string
   activeUntil: number
   geocoder: boolean
-  mine: Point | null
-  other: Point | null
+  mineRef: string | null
+  otherRef: string | null
+  otherExpiresAt: number
+  // Only the explicit location endpoint returns point data.
+  mine?: Point | null
+  other?: Point | null
 }
 export type Duration = 15 | 60 | 480
 export const native = Capacitor.isNativePlatform()
@@ -36,7 +41,7 @@ export async function locate(interactive: boolean): Promise<Fix> {
   if (native) return locateDevice(interactive)
   if (!navigator.geolocation) throw Error('当前浏览器不支持定位，请使用系统浏览器。')
   if (!interactive) {
-    // Never open a permission dialog from a timer.
+    // Entering the panel with active sharing must not prompt for a new grant.
     let permission
     try {
       permission = await navigator.permissions?.query({ name: 'geolocation' })
@@ -44,7 +49,7 @@ export async function locate(interactive: boolean): Promise<Fix> {
       /* Manual refresh remains available. */
     }
     if (permission?.state === 'denied') throw denied()
-    if (permission?.state !== 'granted') throw Error('当前浏览器需要手动更新位置，请点「立即更新」。')
+    if (permission?.state !== 'granted') throw Error('当前浏览器需要手动更新位置，请点「刷新并同步」。')
   }
   if (document.hidden) throw Error('请回到应用前台后再定位。')
   return new Promise((resolve, reject) => {
@@ -89,13 +94,7 @@ export const localAddress = async (fix: Fix) =>
     : ''
 
 export function distanceHint(a: Point, b: Point) {
-  const rad = Math.PI / 180
-  const dLat = (b.latitude - a.latitude) * rad
-  const dLon = (b.longitude - a.longitude) * rad
-  const h =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(a.latitude * rad) * Math.cos(b.latitude * rad) * Math.sin(dLon / 2) ** 2
-  const m = 12742000 * Math.asin(Math.sqrt(Math.min(1, h)))
+  const m = meters(a, b)
   if (m <= a.accuracy + b.accuracy) return '定位范围重叠'
   return m >= 1000
     ? '相距约 ' + (m / 1000).toFixed(m >= 100000 ? 0 : 1) + ' 公里'

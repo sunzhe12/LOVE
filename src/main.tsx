@@ -17,11 +17,13 @@ import {
 } from 'lucide-react'
 import { Provider, useApp, type Tab, type Panel, type Screen } from './lib/store'
 import { Home, Cover, History, EditRecord, Mood, RecordMenu, Notices } from './Home'
-import { Chat, Album, PhotoDetail, Room, Writer } from './Moments'
+import { Album } from './Album'
+import { Chat, PhotoDetail, Room, Writer } from './Moments'
 import { Upload } from './Upload'
 import { RoutineEditor } from './Routines'
 import { Settings, Account } from './Settings'
 import Cycle from './Cycle'
+import { MapPanel } from './Maps'
 import { LocationPanel } from './Location'
 import { LifePanel } from './Life'
 import './style.css'
@@ -43,6 +45,8 @@ const pages = [
 const titles: Record<Panel, string> = {
   echo: '送个回应',
   scenes: '场景',
+  decor: '布置小屋',
+  map: '地图',
   collection: '回忆',
   routine: '日常作息',
   keepsakes: '物品墙',
@@ -73,6 +77,9 @@ function contents(s: Screen) {
   switch (s.panel) {
     case 'routine':
       return <RoutineEditor {...s} />
+    case 'map':
+      return <MapPanel {...s} />
+    case 'decor':
     case 'scenes':
     case 'collection':
     case 'keepsakes':
@@ -237,7 +244,7 @@ function App() {
               ))}
             </nav>
             <div className="tools" hidden={waiting}>
-              {sharing.activeUntil || sharing.pendingStop || sharing.busy || sharing.other ? (
+              {sharing.activeUntil || sharing.pendingStop || sharing.busy || sharing.otherAvailable ? (
                 <button
                   className="icon location-indicator"
                   data-active={!!sharing.activeUntil && !sharing.pendingStop}

@@ -192,3 +192,224 @@ label.souvenir-choice {
     font-size: 13px;
   }
 }
+.studio-edit {
+  display: flex;
+  gap: 6px;
+}
+.decor-editor {
+  gap: 16px;
+}
+.decor-preview {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-radius: 24px;
+  padding: 18px 6px;
+  background: linear-gradient(155deg, #fff6e9, #edd9c5);
+  box-shadow: inset 0 0 0 1px #5729120c;
+}
+.decor-preview > div {
+  display: grid;
+  text-align: center;
+  justify-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.decor-preview b {
+  max-width: 96%;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.decor-preview small {
+  color: #725a45;
+  font-size: 12px;
+}
+.decor-preview svg,
+.decor-preview em {
+  height: 104px;
+  width: 84px;
+}
+.decor-preview em {
+  display: grid;
+  place-items: center;
+  font-style: normal;
+  color: #94765c;
+  font-size: 14px;
+}
+.decor-choice {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.decor-choice .soft {
+  font-size: 13px;
+  min-height: 44px;
+  padding: 0 14px;
+}
+.decor-options {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+.decor-options.tones {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.decor-options button {
+  flex-direction: column;
+  border-radius: 16px;
+  min-height: 76px;
+  gap: 6px;
+  background: #f6f4ef;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 500;
+  padding: 9px 0;
+}
+.decor-options button[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 1.5px #665249;
+  background: #f2eae0;
+}
+.decor-options button > svg,
+.decor-options span {
+  display: grid;
+  align-items: center;
+  height: 44px;
+  width: 42px;
+}
+.decor-options span {
+  font-size: 22px;
+  color: var(--muted);
+}
+.decor-options i {
+  display: grid;
+  place-items: center;
+  width: 29px;
+  height: 29px;
+  border-radius: 50%;
+}
+.decor-editor > small {
+  font-size: 13px;
+  line-height: 1.65;
+}
+.actor-feeling {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  user-select: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #fffdf4d4;
+  opacity: 0.77;
+  font-size: 15px;
+  line-height: 1;
+  box-shadow: 0 2px 7px #3b240b24;
+}
+.actor-feeling[hidden],
+.actor-feeling:not([data-mood]) {
+  display: none;
+}
+.play-effects {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 2;
+}
+.sprinkle,
+.sprinkle i {
+  position: absolute;
+}
+.sprinkle i {
+  width: 14px;
+  height: 13px;
+  top: -7px;
+  left: -7px;
+  background: currentColor;
+}
+.sprinkle.home i,
+.sprinkle.cafe i {
+  clip-path: polygon(50% 97%, 6% 50%, 0 26%, 11% 9%, 32% 5%, 50% 19%, 68% 5%, 89% 9%, 100% 26%, 94% 50%);
+}
+.sprinkle.beach i {
+  border-radius: 50%;
+  border: 1px solid currentColor;
+  width: 20px;
+  height: 20px;
+  background: radial-gradient(circle at 34% 20%, #fff 0 9%, transparent 14% 50%, currentColor);
+  box-shadow: inset 1px 1px 3px #fff;
+}
+.sprinkle.mall i {
+  border-radius: 50%;
+  height: 17px;
+  box-shadow: inset 1px 1px 4px #fff;
+}
+.sprinkle.mall i:after {
+  content: '';
+  display: block;
+  width: 1px;
+  height: 12px;
+  background: #ad8e73;
+  position: absolute;
+  left: 50%;
+  top: 100%;
+}
+.sprinkle.garden i {
+  border-radius: 80% 12%;
+  height: 9px;
+}
+.sprinkle.camp i {
+  border-radius: 50%;
+  width: 6px;
+  height: 6px;
+  box-shadow: 0 0 7px 2px currentColor;
+}
+.sprinkle.concert i {
+  width: 5px;
+  height: 12px;
+}
+.room-play-hint {
+  font-size: 12px;
+  color: var(--muted);
+}
+.room-layout .room-title .studio-edit .icon {
+  min-width: 44px;
+}
+@media (max-width: 360px) {
+  .studio-edit {
+    gap: 2px;
+  }
+  .room-layout .room-title .venue-switch {
+    padding-inline: 11px 8px;
+    font-size: 14px;
+  }
+  .room-layout .room-title .studio-faces .avatar {
+    width: 39px;
+    height: 39px;
+  }
+  .studio-caption {
+    gap: 6px;
+  }
+  .studio-caption h2 {
+    max-width: 48%;
+    font-size: 15px;
+  }
+  .studio-caption span {
+    font-size: 13px;
+  }
+  .decor-options button {
+    font-size: 12px;
+  }
+}
+@media (max-height: 550px) and (max-width: 740px) and (orientation: landscape) {
+  .room-layout .room-title .studio-faces {
+    display: none;
+  }
+  .room-layout .room-title .venue-switch {
+    font-size: 12px;
+  }
+}

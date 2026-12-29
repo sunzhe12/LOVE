@@ -191,10 +191,11 @@ function sharedPose(stage: T.Group, a: Avatar) {
   }
 }
 
-export function couple(parent: T.Group, shade: Shadow) {
+export function couple(parent: T.Group, shade: Shadow, heads: T.Object3D[]) {
   const stage = group(parent, 0.68, 0.037, 0.68)
   stage.rotation.y = PI / 4
   const actors = [avatar(stage, true, shade), avatar(stage, false, shade)] as const
+  heads.push(actors[0].head, actors[1].head)
   const shared = actors.map((a) => sharedPose(stage, a))
   const dailyActors = actors.map((a) => dailyPose(parent, a))
   const lightScreen = deskDisplay(parent)
@@ -219,13 +220,13 @@ export function couple(parent: T.Group, shade: Shadow) {
     return spark
   })
   return (
-    { action, gift: kind, giftFrom, appearance, place, daily }: RoomProps,
+    { action, gift: kind, giftFrom, appearance, place, daily, feelings }: RoomProps,
     t: number,
     burst: number,
   ): readonly [T.Vector3, T.Vector3] | undefined => {
     stage.visible = !daily
     // Leave a strip behind the walking pair for the cat's seaside route.
-    const outing = place === 'beach' || place === 'mall'
+    const outing = !!place && place !== 'home'
     stage.scale.setScalar(outing ? 0.78 : 0.63)
     stage.position.x = stage.position.z = outing ? 0.831 : 0.68
     lightScreen(!!daily?.includes('work'), t)
@@ -264,7 +265,8 @@ export function couple(parent: T.Group, shade: Shadow) {
     for (let i = 0; i < 3; i++) {
       const phase = t * 2.2 + i * 0.71
       const h = hearts[i]
-      h.visible = i === 1 || (!gift && (action === 'hug' || action === 'dance'))
+      h.visible =
+        !feelings?.some(Boolean) && (i === 1 || (!gift && (action === 'hug' || action === 'dance')))
       h.scale.setScalar((i === 1 ? 1.08 : 0.84) + 0.144 * sin(phase * 2))
       h.position.set(
         (i - 1) * 0.514 + 0.099 * sin(phase) + (gift ? 0.85 * gift.x * gift.strength : 0),

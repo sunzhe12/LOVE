@@ -4,6 +4,10 @@ const lock = JSON.parse(read('package-lock.json'))
 const parts = [
   '恋屿 / Heartnest — third-party notices',
   [
+    'Maps and imagery',
+    'Leaflet · https://leafletjs.com/ · Streets © OpenStreetMap contributors · https://www.openstreetmap.org/copyright',
+    'Earth texture · Blue Marble (NASA Earth Observatory) · three-globe 2.45.7 example/img/earth-blue-marble.jpg · https://github.com/vasturiano/three-globe',
+    read('public/art/earth-license.txt').trimEnd(),
     'Paired avatars and keepsakes',
     'Shore · Ryan Jacobson on Unsplash · https://unsplash.com/photos/_hFUm0Q5ZNI',
     'https://unsplash.com/license',

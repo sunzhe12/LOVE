@@ -52,6 +52,8 @@ type Props = {
   action?: Action
   daily?: Daily
   treat?: ReactNode
+  feeling?: string
+  zoom: number
 }
 type FaceProps = {
   lookingDown: boolean
@@ -209,7 +211,7 @@ function Laptop() {
   )
 }
 
-function Avatar({ look, side, action, daily, treat }: Props) {
+function Avatar({ look, side, action, daily, treat, feeling, zoom }: Props) {
   const id = useId()
   const hair = hairColor[look.hair],
     cloth = outfitColor[look.outfit]
@@ -282,6 +284,26 @@ function Avatar({ look, side, action, daily, treat }: Props) {
           fill="#120f0f"
           opacity=".33"
         />
+      )}
+      {feeling && (
+        <g
+          data-mood={feeling}
+          opacity=".75"
+          transform={
+            'translate(' +
+            (nap ? -27 : headX) +
+            ' ' +
+            (nap ? -40 : -66) +
+            ') scale(' +
+            (daily ? 1 : 0.8) / Math.sqrt(zoom) +
+            ')'
+          }
+        >
+          <circle r="11.5" fill="#fff" opacity=".83" />
+          <text textAnchor="middle" fontSize="15" y="5.5">
+            {feeling}
+          </text>
+        </g>
       )}
       <g transform={nap ? 'rotate(-67) scale(.92 .94)' : undefined}>
         <g className={dance ? 'hnroom-dance' : undefined} style={{ animationDelay: girl ? '0s' : '-.34s' }}>
@@ -398,7 +420,11 @@ export function FlatCast({
   action,
   daily,
   treat,
+  feelings,
+  zoom,
 }: {
+  feelings?: string[]
+  zoom: number
   appearance: readonly Look[]
   action?: Action
   daily?: Daily
@@ -440,6 +466,8 @@ export function FlatCast({
         <Avatar
           key={i}
           side={i === 0 ? -1 : 1}
+          feeling={feelings?.[i]}
+          zoom={zoom}
           look={appearance[i]}
           action={action}
           daily={daily}

@@ -161,11 +161,20 @@ export function makeServer({
     const action = url.pathname.slice('/api/'.length)
     if (req.method === 'GET') {
       if (action === 'status') return respond(res, 200, { ok: true, ai: Boolean(config) })
+      if (action === 'location') {
+        const member = store.authenticate(req.headers.authorization)
+        if (trialKey) throw new ApiError(403, 'TRIAL_DISABLED', '局域网体验模式不支持共享位置')
+        if (!store.isPaired(member)) throw new ApiError(403, 'NOT_PAIRED', '请先完成双人配对')
+        return respond(res, 200, locations.snapshot(member))
+      }
       if (action === 'sync') {
         const member = store.authenticate(req.headers.authorization)
         const result = store.sync(member, url.searchParams.get('after') ?? '0')
-        if (!trialKey && result.members.length === 2 && url.searchParams.get('location') === '1')
-          result.location = locations.snapshot(member)
+        if (trialKey) result.photoPlaces = false
+        const mode = url.searchParams.get('location')
+        // Older clients explicitly ask for full points. V0.2.7 only polls for status.
+        if (!trialKey && result.members.length === 2 && (mode === '1' || mode === 'status'))
+          result.location = locations.snapshot(member, mode === 'status')
         return respond(res, 200, result)
       }
     }
@@ -200,11 +209,13 @@ export function makeServer({
       if (!store.isPaired(member)) throw new ApiError(403, 'NOT_PAIRED', '请先完成双人配对')
       // 频繁刷新达到限额时，仍允许本人立即停止共享。
       if (body.action !== 'stop') rate(member.id + ':location', 30)
-      return respond(res, 200, locations.write(member, body))
+      return respond(res, 200, locations.write(member, body, url.searchParams.get('status') === '1'))
     }
     rate(identity.id + ':' + action, action === 'ai' ? 5 : action === 'record' ? 150 : 12)
     const body = await bodyOf(req, action === 'record' ? 3 * MiB : 32 * KiB)
     const member = store.authenticate(req.headers.authorization)
+    if (trialKey && action === 'record' && body.kind === 'photo' && body.data?.place !== undefined)
+      throw new ApiError(403, 'TRIAL_DISABLED', '局域网体验模式不支持照片打卡')
     if (action === 'record') return respond(res, 200, store.save(member, body))
     if (action === 'ai') {
       const result = await writeText(config, body, () => store.chargeAI(daily), request)

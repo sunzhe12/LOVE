@@ -134,7 +134,7 @@ try {
   await find(a, '一起拥抱')
   await b.locator('.strip img').waitFor()
   await b.locator('.strip img').click()
-  await tap(b, '去小屋看「野餐」')
+  await tap(b, '去咖啡馆看「野餐」')
   await find(b, '一起野餐')
   await tab(a, '相册')
   await a.locator('.grid img').click()

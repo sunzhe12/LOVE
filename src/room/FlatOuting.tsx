@@ -1,3 +1,4 @@
+import { venueArt, type Venue } from '../lib/memory'
 import { memo, useId } from 'react'
 
 // Both sets are drawn in the same 400 × 332 stage as the characters.
@@ -366,7 +367,12 @@ function Mall({ night }: Light) {
   )
 }
 
-export const FlatOuting = memo(function FlatOuting({ place, night }: Light & { place: 'beach' | 'mall' }) {
+export const FlatOuting = memo(function FlatOuting({
+  place,
+  night,
+}: Light & { place: Exclude<Venue, 'home'> }) {
+  if (place !== 'beach' && place !== 'mall')
+    return <image href={venueArt(place, night)} width={400} height={400} />
   return (
     <g transform="translate(0 34)">
       <style>{`

@@ -41,7 +41,7 @@
 .geo-head,
 .geo-coords,
 .geo-note,
-.geo-position small,
+.geo-position > small,
 .geo-distance,
 .geo-actions {
   display: flex;
@@ -73,7 +73,8 @@
 }
 .geo-refresh svg,
 .geo-distance svg,
-.geo-position svg,
+.geo-coords svg,
+.geo-position > small svg,
 .geo-note svg {
   width: 16px;
   height: 16px;
@@ -92,7 +93,7 @@
 .geo-position {
   gap: 4px;
 }
-.geo-position strong {
+.geo-position > strong {
   font-size: 21px;
   line-height: 1.36;
   overflow-wrap: anywhere;
@@ -137,7 +138,7 @@
   background: #ffffff95;
   font-weight: 550;
 }
-.geo-position small {
+.geo-position > small {
   gap: 5px;
   flex-wrap: wrap;
 }
@@ -248,7 +249,7 @@
     padding-inline: 5px;
     font-size: 13px;
   }
-  .geo-position strong {
+  .geo-position > strong {
     font-size: 18px;
   }
   .geo-durations button {

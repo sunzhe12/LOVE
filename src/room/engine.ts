@@ -5,6 +5,8 @@ import { couple } from './characters'
 import { houseCat } from './cat'
 import { beach } from './beach'
 import { mall } from './mall'
+import { getaway } from './getaways'
+import { displayStands } from './dressing'
 import type { RoomProps } from './RoomScene'
 
 export function createEngine(canvas: HTMLCanvasElement, context: WebGL2RenderingContext) {
@@ -30,7 +32,12 @@ function makeRoom(renderer: T.WebGLRenderer) {
   const { frame, updateClock, setNight, disposeWindow } = apartment(home, shadow)
   const cat = houseCat(dollhouse, shadow)
   const homeView = frame.material.map
-  const animate = couple(dollhouse, shadow)
+  const heads: T.Object3D[] = []
+  const animate = couple(dollhouse, shadow, heads)
+  const display = displayStands(home)
+  const anchor = new T.Vector3(),
+    scale = new T.Vector3()
+  const tags = [new T.Vector2(), new T.Vector2()]
   const camera = new T.OrthographicCamera(-5, 5, 5, -5, 0.1, 60)
   const light = new T.HemisphereLight()
   const sun = new T.DirectionalLight()
@@ -82,8 +89,8 @@ function makeRoom(renderer: T.WebGLRenderer) {
     dark = false
   function illuminate(enabled: boolean) {
     dark = enabled
-    const sea = location === 'beach',
-      shops = location === 'mall'
+    const sea = location === 'beach' || location === 'camp' || location === 'garden',
+      shops = location !== 'home' && !sea
     light.color.set(enabled ? '#98b9e8' : '#fffdfa')
     light.groundColor.set(enabled ? '#b6a8bd' : '#e0dbd4')
     light.intensity = enabled ? (location === 'home' ? 0.79 : 0.91) : sea ? 1.32 : 1.16
@@ -106,8 +113,13 @@ function makeRoom(renderer: T.WebGLRenderer) {
       lamp.position.set(shops ? 0.18 : -1.86, shops ? 2.02 : 1.64, shops ? -1.382 : 1.78)
       glow.position.set(shops ? -1.9 : 1.956, shops ? 2.26 : 2.017, shops ? 0.87 : 2.337)
       taskLamp.position.set(1.33, 1.74, 1.527)
-      lamp.intensity = shops ? (enabled ? 3.8 : 0.68) : enabled ? 2.21 : 0
-      glow.intensity = shops ? (enabled ? 4.0 : 1.33) : enabled ? 2.785 : 0
+      if (location === 'camp') {
+        lamp.position.set(1.85, 1.1, -1.42)
+        glow.position.set(-1.1, 1.42, -1.01)
+      }
+      lamp.intensity =
+        location === 'camp' ? (enabled ? 4.5 : 1.15) : shops ? (enabled ? 3.8 : 0.68) : enabled ? 2.21 : 0
+      glow.intensity = location === 'concert' ? 3.5 : shops ? (enabled ? 4.0 : 1.33) : enabled ? 2.785 : 0
       taskLamp.intensity = shops && enabled ? 0.47 : 0
       sets[location]?.night(enabled)
     }
@@ -118,7 +130,12 @@ function makeRoom(renderer: T.WebGLRenderer) {
     location = next
     home.visible = next === 'home'
     if (next !== 'home') {
-      const place = (sets[next] ??= (next === 'beach' ? beach : mall)(dollhouse, shadow))
+      const place = (sets[next] ??=
+        next === 'beach'
+          ? beach(dollhouse, shadow)
+          : next === 'mall'
+            ? mall(dollhouse, shadow)
+            : getaway(dollhouse, shadow, next))
       place.root.visible = true
     }
     angle = target = Math.PI / 4
@@ -177,8 +194,10 @@ function makeRoom(renderer: T.WebGLRenderer) {
       const bearing = atDesk ? Math.max(0.04, target - 0.51) : target
       angle = dt ? T.MathUtils.lerp(angle, bearing, 1 - Math.exp(-dt * 8)) : bearing
       cat.update(dt, props.daily, place !== 'home')
-      if (place === 'home') updateClock()
-      else {
+      if (place === 'home') {
+        updateClock()
+        display(props.decor)
+      } else {
         // Replaying a gesture should not restart the tide or sway of the leaves.
         sceneryTime += dt
         sets[place]?.update(sceneryTime)
@@ -205,6 +224,41 @@ function makeRoom(renderer: T.WebGLRenderer) {
         shadowAge = 0
       }
       renderer.render(scene, camera)
+      // Use actual head positions after skeletal animation and camera projection.
+      // Keep emoji size in CSS pixels even on close-up and high-density displays.
+      if (props.feelings?.some(Boolean)) {
+        const icons = renderer.domElement.parentElement?.querySelectorAll<HTMLElement>('.actor-feeling')
+        if (!icons?.length) return
+        for (const [i, head] of heads.entries()) {
+          scale.setFromMatrixScale(head.matrixWorld)
+          anchor.setFromMatrixPosition(head.matrixWorld)
+          anchor.y += scale.y * (i === 0 ? 0.925 : 0.852)
+          anchor.project(camera)
+          tags[i].set(((anchor.x + 1) * lastWidth) / 2, ((1 - anchor.y) * lastHeight) / 2 - 14)
+        }
+        const separation = tags[1].x - tags[0].x
+        if (
+          Math.abs(tags[0].y - tags[1].y) < 27 &&
+          Math.abs(separation) < 27 &&
+          props.feelings.every(Boolean)
+        ) {
+          const delta = (27 - Math.abs(separation)) * 0.5 * (separation < 0 ? -1 : 1)
+          tags[0].x -= delta
+          tags[1].x += delta
+        }
+        icons.forEach((icon, i) => {
+          const { x, y } = tags[i]
+          icon.hidden =
+            !props.feelings?.[i] ||
+            x < 0 ||
+            x > lastWidth ||
+            y > lastHeight ||
+            y < -10 ||
+            (props.focus !== undefined && props.focus !== i)
+          icon.style.transform =
+            'translate3d(' + Math.round(x - 12) + 'px,' + Math.round(Math.max(0, y - 12)) + 'px,0)'
+        })
+      }
     },
     updatePhoto(images: HTMLImageElement[]) {
       if (frame.material.map !== homeView) frame.material.map?.dispose()
