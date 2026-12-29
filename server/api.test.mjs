@@ -68,7 +68,7 @@ test('配对原子性、刷新邀请码、两个名额、昵称和双向解散',
   await api('profile', { name: '夏天' }, second.token)
   const pair = await api('sync', undefined, token)
   assert.deepEqual(pair.members, [
-    { id: first.memberId, name: '小满' },
+    { id: first.memberId, name: '小满', gender: 'unspecified' },
     { id: second.memberId, name: '夏天' },
   ])
   assert.equal((await api('leave', {}, second.token)).ok, true)
@@ -155,16 +155,18 @@ test('ifSeq 对照记录自身的有效版本，过期编辑和删除均不会�
   const item = { id: 'wish1', kind: 'wish', data: examples.wish }
   await api('record', { ...item, ifSeq: 1 }, first.token, 409)
   const initial = await api('record', { ...item, ifSeq: 0 }, first.token)
-  await api('record', { ...item, ifSeq: 0 }, second.token, 409)
+  await api('record', { ...item, ifSeq: 0 }, second.token, 403)
+  await api('record', { ...item, ifSeq: 0 }, first.token, 409)
   await api('record', photo('unrelated'), first.token)
   const done = { ...item, data: { ...item.data, done: true }, ifSeq: initial.seq }
-  const updated = await api('record', done, second.token)
+  await api('record', done, second.token, 403)
+  const updated = await api('record', done, first.token)
   await api('record', { ...item, ifSeq: initial.seq }, first.token, 409)
   await api('record', { ...remove(item), ifSeq: initial.seq }, first.token, 409)
   assert.deepEqual((await api('sync?after=' + updated.seq, undefined, second.token)).records, [])
   await api('record', { ...remove(item), ifSeq: updated.seq }, first.token)
-  await api('record', { ...item, ifSeq: updated.seq }, second.token, 409)
-  await api('record', { ...item, ifSeq: 0 }, second.token, 409)
+  await api('record', { ...item, ifSeq: updated.seq }, first.token, 409)
+  await api('record', { ...item, ifSeq: 0 }, first.token, 409)
   const voting = habit(first, 'walk', 'tea', 'yes')
   const vote = await api('record', { ...voting, ifSeq: 0 }, first.token)
   await api('record', { ...remove(voting), ifSeq: vote.seq }, first.token)
@@ -424,7 +426,7 @@ test('关联清理失败整笔回滚，成功后配额按实际数据计算，�
     s.save(b, echo('replyA', 'a'))
     s.save(a, echo('replyB', 'b', 'a'))
     const before = room()
-    const original = s.sync(a, '0')
+    const original = s.sync(b, '0')
     s.db.exec(`CREATE TRIGGER block BEFORE UPDATE ON records WHEN OLD.id='a'
                BEGIN SELECT RAISE(ABORT,'test rollback'); END`)
     assert.throws(() => s.save(a, remove(photo('a'))), /test rollback/)
@@ -478,23 +480,24 @@ test('六类记录、房间隔离、作者权限和增量删除', async (t) => {
   assert.deepEqual((await api('sync', undefined, other.token)).records, [])
   await api('record', rows[0], other.token)
   for (const row of rows) {
-    const shared = ['date', 'wish', 'couple'].includes(row.kind)
+    const shared = row.kind === 'couple'
     await api('record', row, token, shared ? 200 : 403)
+    if (!shared) await api('record', remove(row), token, 403)
   }
   const edits = await api('sync?after=6', undefined, first.token)
   assert.deepEqual(
     edits.records.map((r) => r.memberId),
-    [token, token, token].map(() => all.members[1].id),
+    [all.members[1].id],
   )
   const deletion = { kind: 'photo', id: 'photo', deleted: true }
   await api('record', deletion, token, 403)
   await api('record', deletion, first.token)
-  const removed = await api('sync?after=9', undefined, token)
+  const removed = await api('sync?after=7', undefined, token)
   assert.equal(removed.records.length, 1)
   assert.equal(removed.records[0].deleted, true)
   assert.deepEqual(removed.records[0].data, {})
-  assert.equal(removed.cursor, 10)
-  assert.deepEqual((await api('sync?after=10', undefined, token)).records, [])
+  assert.equal(removed.cursor, 8)
+  assert.deepEqual((await api('sync?after=8', undefined, token)).records, [])
   await api(
     'record',
     rows.find((r) => r.kind === 'photo'),
@@ -686,4 +689,147 @@ test('角色作息只接受固定的五个时段和活动白名单', async (t) =
   }
   await api('record', { ...entry, data: { ...data, extra: 1 } }, first.token, 400)
   assert.equal((await api('sync?after=0', undefined, first.token)).records.length, 0)
+})
+
+const jpeg =
+  'data:image/jpeg;base64,/9j/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAj/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFAEBAAAAAAAAAAAAAAAAAAAAAP/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/AKpAB//Z'
+
+function personal(member, kind, data, ifSeq = 0) {
+  return { id: kind + '_' + member.memberId, kind, data, ifSeq }
+}
+
+test('头像、个人封面和装扮独立同步，仅容许本人提交、重置和重新设置', async (t) => {
+  const { api, first } = await setup(t)
+  const second = await api('join', { name: '乙', invite: first.invite })
+  const examples = [
+    ['avatar', { image: jpeg, style: 4 }, [{ style: 5 }, { style: '0' }, { image: png }, { image: null }]],
+    [
+      'cover',
+      { image: jpeg },
+      [
+        { image: '' },
+        { image: 'https://example.org/p.jpg' },
+        { image: png },
+        { image: jpeg.replace('/9j/', 'AAAA') },
+      ],
+    ],
+    ['look', { hair: 'black', outfit: 'rose' }, [{ hair: 'blue' }, { outfit: 'red' }, { outfit: null }]],
+  ]
+  for (const [kind, data, badValues] of examples) {
+    const item = personal(first, kind, data)
+    await api('record', photo(item.id), second.token, 400)
+    await api('record', item, second.token, 403)
+    await api('record', { ...item, ifSeq: undefined }, first.token, 400)
+    for (const patch of [...badValues, { extra: true }])
+      await api('record', { ...item, data: { ...data, ...patch } }, first.token, 400)
+    const saved = await api('record', item, first.token)
+    await api('record', item, first.token, 409)
+    const deletion = { ...remove(item), ifSeq: saved.seq }
+    await api('record', deletion, second.token, 403)
+    await api('record', deletion, first.token)
+    await api('record', item, first.token)
+    await api('record', personal(second, kind, data), second.token)
+  }
+  const { records, personalization } = await api('sync', undefined, second.token)
+  assert.equal(personalization, true)
+  assert.equal(records.length, 5)
+  assert.deepEqual(
+    records.map((r) => r.data),
+    examples.flatMap(([kind, data]) => (kind === 'cover' ? [data] : [data, data])),
+  )
+  for (const member of [first, second]) {
+    const result = await api('sync', undefined, member.token)
+    assert.deepEqual(
+      result.records.filter((r) => r.kind === 'cover').map((r) => r.memberId),
+      [member.memberId],
+    )
+  }
+  const reset = personal(first, 'avatar', { image: '', style: 0 }, records[0].seq)
+  await api('record', reset, first.token)
+  assert.deepEqual(
+    (await api('sync?after=' + records.at(-1).seq, undefined, second.token)).records[0].data,
+    reset.data,
+  )
+})
+
+test('性别仅本人可见，周期默认关闭且仅女性可写自己的摘要，资料变化自动撤回', async (t) => {
+  const { api, first } = await setup(t)
+  const second = await api('join', { name: '乙', invite: first.invite })
+  const data = { day: '2026-12-27', phase: 'period' }
+  const mine = personal(first, 'cycleStatus', data)
+  const theirs = personal(second, 'cycleStatus', data)
+  const self = { name: '甲', gender: 'female' }
+  await api('record', photo(mine.id), second.token, 400)
+  await api('record', mine, first.token, 403)
+  for (const extra of [
+    { gender: null },
+    { gender: 'invalid' },
+    { memberId: second.memberId },
+    { cycleEnabled: true },
+  ])
+    await api('profile', { ...self, ...extra }, first.token, 400)
+  await api('profile', { name: '乙', gender: 'male' }, second.token)
+  await api('record', theirs, second.token, 403)
+  await api('profile', self, first.token)
+  const legacy = await api('profile', { name: '夏天' }, first.token)
+  assert.deepEqual(legacy, { id: first.memberId, name: '夏天', gender: 'female' })
+  const initial = await api('sync', undefined, second.token)
+  assert.equal(initial.records.length, 0)
+  assert.deepEqual(initial.members, [
+    { id: first.memberId, name: '夏天' },
+    { id: second.memberId, name: '乙', gender: 'male' },
+  ])
+  for (const patch of [
+    { start: data.day },
+    { flow: '中' },
+    { note: '测试' },
+    { day: '2026-02-29' },
+    { phase: 'guess' },
+    { phase: null },
+  ])
+    await api('record', { ...mine, data: { ...data, ...patch } }, first.token, 400)
+  await api('record', theirs, first.token, 403)
+  const status = await api('record', mine, first.token)
+  assert.deepEqual((await api('sync', undefined, second.token)).records, [status])
+  const deletion = { ...remove(mine), ifSeq: status.seq }
+  await api('record', deletion, second.token, 403)
+  const refreshed = await api(
+    'record',
+    { ...mine, ifSeq: status.seq, data: { ...data, phase: 'unknown' } },
+    first.token,
+  )
+  await api('record', deletion, first.token)
+  await api('record', { ...mine, ifSeq: refreshed.seq }, first.token, 409)
+  await api('record', { ...mine, ifSeq: status.seq }, first.token, 409)
+  const enabled = await api('record', { ...mine, data: { ...data, phase: 'unknown' } }, first.token)
+  await api('profile', { name: '乙', gender: 'female' }, second.token)
+  const other = await api('record', theirs, second.token)
+  await api('record', { ...mine, ifSeq: enabled.seq }, second.token, 403)
+  await api('profile', { ...self, gender: 'unspecified' }, first.token)
+  const changed = await api('sync?after=' + other.seq, undefined, second.token)
+  assert.equal(changed.records.length, 1)
+  const revoked = changed.records[0]
+  assert.equal(revoked.id, mine.id)
+  assert.equal(revoked.deleted, true)
+  assert.deepEqual(revoked.data, {})
+  await api('record', mine, first.token, 403)
+  await api('profile', self, first.token)
+  assert.deepEqual((await api('sync', undefined, first.token)).records, [other, revoked])
+})
+
+test('撤回周期提醒写入失败时，昵称、性别和游标全部回滚', () => {
+  const store = new Store(':memory:')
+  try {
+    const user = store.create('甲')
+    const member = store.authenticate('Bearer ' + user.token)
+    store.profile(member, '甲', 'female')
+    store.save(member, personal(user, 'cycleStatus', { day: '2026-12-27', phase: 'luteal' }))
+    const before = store.sync(member, '0')
+    store.db.exec(`CREATE TRIGGER block BEFORE UPDATE ON records WHEN OLD.kind='cycleStatus'
+      BEGIN SELECT RAISE(ABORT,'revoke rollback'); END`)
+    assert.throws(() => store.profile(member, '乙', 'male'), /revoke rollback/)
+    assert.deepEqual(store.sync(member, '0'), before)
+  } finally {
+    store.close()
+  }
 })

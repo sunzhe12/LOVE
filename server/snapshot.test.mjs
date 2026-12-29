@@ -17,7 +17,9 @@ function fixture(t) {
   const member = store.authenticate('Bearer ' + user.token)
   store.save(member, { id: 'm', kind: 'message', data: { text: '约好周末去海边' } })
   const sync = store.sync(member, '0')
-  store.db.exec('DROP INDEX photoTargets; DROP INDEX companionPhotos;')
+  store.db.exec(
+    'DROP INDEX photoTargets; DROP INDEX companionPhotos; ALTER TABLE members DROP COLUMN gender;',
+  )
   store.close()
   return { source, user, sync }
 }
@@ -37,6 +39,8 @@ test('旧版备份、恢复与副本升级保持身份、记录和游标，原�
         "SELECT count(*) n FROM sqlite_schema WHERE type='index' AND name IN ('photoTargets','companionPhotos')",
       )
       .get()
+    const gender = db.prepare("SELECT 1 FROM pragma_table_info('members') WHERE name='gender'").get()
+    assert.equal(Boolean(gender), mode === 'upgrade')
     db.close()
     assert.equal(indexes.n, mode === 'upgrade' ? 2 : 0)
     path = next

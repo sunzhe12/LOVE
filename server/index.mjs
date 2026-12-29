@@ -174,8 +174,9 @@ export function makeServer({
       store.authenticate(req.headers.authorization)
       return respond(res, 200, result)
     }
-    keys(body, action === 'profile' ? ['name'] : [])
-    if (action === 'profile') return respond(res, 200, store.profile(member, memberName(body.name)))
+    keys(body, action === 'profile' ? ['name', 'gender'] : [])
+    if (action === 'profile')
+      return respond(res, 200, store.profile(member, memberName(body.name), body.gender))
     if (action === 'invite') return respond(res, 200, store.invite(member))
     return respond(res, 200, store.leave(member))
   }

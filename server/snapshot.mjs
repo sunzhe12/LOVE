@@ -13,7 +13,7 @@ function verify(db) {
     db.prepare('PRAGMA foreign_key_check').get()
   )
     throw new Error('数据库完整性检查失败')
-  // V0.1 和 V0.2 使用相同的业务表，旧库可以缺少照片关联索引。
+  // 同时接受尚未迁移的旧库，允许缺少照片关联索引和成员的 gender 列。
   for (const columns of [
     'id,inviteHash,expiresAt,cursor,capacityUsed,recordCount FROM rooms',
     'id,roomId,name,tokenHash,slot FROM members',

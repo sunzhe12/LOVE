@@ -29,7 +29,9 @@ function initial(item: Entry<'photo'> | undefined, today: string): UploadDraft {
 }
 
 export function Upload(screen: Screen) {
-  const { session, me } = useApp()
+  const { session, me, photos } = useApp()
+  if (screen.id && photos.some((p) => p.id === screen.id && p.memberId !== me.id))
+    return <small>只能修改自己上传的照片</small>
   const scope = scopeFor(session, me.id, screen.id)
   return <Editor key={JSON.stringify(scope)} scope={scope} {...screen} />
 }

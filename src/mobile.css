@@ -131,7 +131,6 @@ button {
 }
 @media (max-width: 830px), (pointer: coarse) {
   .home-lead {
-    order: 1;
     gap: 10px;
   }
   .sheet-top {
@@ -152,7 +151,6 @@ button {
   }
   .sheet-body button.remove,
   .more,
-  .switch-person,
   .mini,
   .room-title button.icon,
   .tools .primary {

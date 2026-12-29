@@ -1,12 +1,14 @@
 import { createContext, useContext, useState, useEffect, useRef, useMemo, type ReactNode } from 'react'
 import { openDB } from 'idb'
 import { routineId, type Daily, type Routine } from './routines'
+import { diaryKey, todayPhase, type Period } from './cycle'
 import { avatarSet, avatarSets } from './avatars'
 import { localChanges, projectLife, defaultLooks, type Look, type PinSnapshot } from './life'
-import { clearRoomDrafts, clearPhotoDrafts } from './uploadDraft'
+import { clearRoomDrafts, clearPhotoDrafts, currentSession, scopeFor } from './uploadDraft'
 import { trial, trialPermission, readEntry, startInvite } from './entry'
 import {
   type Action,
+  type Gender,
   type Kind,
   type Entry,
   type Member,
@@ -34,6 +36,7 @@ export type Panel =
   | 'date'
   | 'wishes'
   | 'wish'
+  | 'cover'
   | 'cycle'
   | 'upload'
   | 'detail'
@@ -66,7 +69,14 @@ export type Session = {
   expiresAt?: number
   base: string
 }
-type Changes = { members: Member[]; records: Entry[]; cursor: number; hasMore: boolean; routines?: boolean }
+type Changes = {
+  members: Member[]
+  records: Entry[]
+  cursor: number
+  hasMore: boolean
+  routines?: boolean
+  personalization?: boolean
+}
 const db = openDB('heartnest', 1, {
   upgrade(d) {
     d.createObjectStore('local', { keyPath: 'id' })
@@ -74,8 +84,12 @@ const db = openDB('heartnest', 1, {
   },
 })
 export const privateDB = async () => await db
-const localMembers = () => [
-  { id: 'me', name: localStorage.getItem('myName') || '小桃' },
+const localMembers = (): Member[] => [
+  {
+    id: 'me',
+    name: localStorage.getItem('myName') || '小桃',
+    gender: (localStorage.getItem('myGender') as Gender) || 'unspecified',
+  },
   { id: 'him', name: localStorage.getItem('theirName') || '阿屿' },
 ]
 async function loadLocal() {
@@ -96,12 +110,16 @@ export class RequestError extends Error {
   }
 }
 export const defaultBase: string = trial ? '' : import.meta.env.VITE_API_ORIGIN || ''
+function isCurrent(session?: Session | null) {
+  return currentSession(scopeFor(session ?? null, 'me'), session?.token)
+}
 export async function request<T>(
   path: string,
   body?: unknown,
   session?: Session | null,
   base = session?.base ?? defaultBase,
 ): Promise<T> {
+  if (session && !isCurrent(session)) throw Error('当前空间已切换，请重新打开页面')
   let result: Response
   let value
   const controller = new AbortController()
@@ -150,9 +168,14 @@ async function writeLocal(inputRows: Entry[] | 'clear-samples', options: WriteOp
   const related = changes.some(
     (x) => ['pin', 'habit', 'echo'].includes(x.kind) || (x.deleted && x.kind === 'photo'),
   )
-  if (changes.length === 1 && (options.createOnly || options.ifSeq !== undefined)) {
+  if (inputRows !== 'clear-samples' && changes.length === 1) {
     const input = changes[0]
     const prev: Entry | undefined = await tx.store.get(input.id)
+    if (prev && prev.kind !== input.kind) throw Error('该记录标识已被占用')
+    if (!shared.has(input.kind) && (input.memberId !== 'me' || (prev && prev.memberId !== 'me')))
+      throw Error('只能修改自己的内容')
+    if (input.kind === 'cycleStatus' && !input.deleted && localStorage.getItem('myGender') !== 'female')
+      throw Error('请先确认个人资料')
     if (options.createOnly && prev) {
       if (
         prev.kind === input.kind &&
@@ -179,6 +202,8 @@ async function writeLocal(inputRows: Entry[] | 'clear-samples', options: WriteOp
   await tx.done
   return result
 }
+const shared = new Set<Kind>(['couple', 'pin'])
+const personal = new Set<Kind>(['avatar', 'cover', 'look', 'cycleStatus', 'routine'])
 function useStore() {
   const [session, setSession] = useState<Session | null>(() =>
     JSON.parse(localStorage.getItem('session') || 'null'),
@@ -202,29 +227,19 @@ function useStore() {
   const [roomId, setRoomId] = useState('')
   const [lesson, setLesson] = useState<Action>()
   const [toast, setToast] = useState('')
-  const [avatarPair, setAvatarPair] = useState<number>(
-    () => avatarSet(Number(localStorage.getItem('avatars') ?? avatarSets[0].key)).key,
-  )
+  const [personalSupport, setPersonalSupport] = useState(false)
+  const [cycleRevision, refreshDiary] = useState(0)
+  const [cycleSyncFailed, setCycleSyncFailed] = useState(false)
   const [seen, setSeen] = useState(
     Number(localStorage.getItem('seen-' + (session?.roomId || 'local')) || 0),
   )
   const timer = useRef(0)
   const active = useRef(session?.token)
-  const [role, setRole] = useState('me')
-  const myId = session?.memberId || role
-  const [looks, setLooks] = useState<Look[]>(
-    () => JSON.parse(localStorage.getItem('looks') || 'null') || defaultLooks,
-  )
-  function dress(next: Look[]) {
-    localStorage.setItem('looks', JSON.stringify(next))
-    setLooks(next)
-  }
-  function switchRole() {
-    if (session) return
-    setChatDraft('')
-    setRole(role === 'me' ? 'him' : 'me')
-    notify('正在本机扮演' + other.name + '，刷新后恢复')
-  }
+  const myId = session?.memberId || 'me'
+  const diary = diaryKey(session)
+  const consentKey = 'share:' + diary
+  const cycleChanged = () => refreshDiary((n) => n + 1)
+  const canPersonalize = !session || personalSupport
   function notify(text: string) {
     setToast(text)
     window.clearTimeout(timer.current)
@@ -245,6 +260,8 @@ function useStore() {
     setStack((old) => (old.at(-1) === stack.at(-1) ? [] : old))
   }
   function open(panel: Panel, options: Omit<Screen, 'panel'> = {}) {
+    // Don't let a previous confirmation obscure the next sheet's controls.
+    setToast('')
     setStack((old) => {
       const previous = old.at(-2)
       return panel === 'detail' && previous?.panel === panel && previous.id === options.id
@@ -265,12 +282,15 @@ function useStore() {
     if (removed.length) void clearPhotoDrafts(session?.roomId || 'local', removed)
   }
   function auth(next: Session | null) {
+    if (!isCurrent(session)) return
+    if (session && next?.token !== session.token) localStorage.removeItem(consentKey)
     if (next) localStorage.setItem('session', JSON.stringify(next))
     else localStorage.removeItem('session')
     if (session && session.roomId !== next?.roomId) void clearRoomDrafts(session.roomId)
     setChatDraft('')
     synced(undefined)
-    setRole('me')
+    setPersonalSupport(false)
+    setCycleSyncFailed(false)
     active.current = next?.token
     setReady(false)
     setRoutineSupport(false)
@@ -298,15 +318,36 @@ function useStore() {
     return () => window.removeEventListener('hashchange', handleInvite)
   }, [session?.token])
   function ticket(invite: { invite: string; expiresAt: number }) {
-    if (!session || active.current !== session.token) return
+    if (!session || active.current !== session.token || !isCurrent(session)) return
     const updated = { ...session, ...invite }
     localStorage.setItem('session', JSON.stringify(updated))
     setSession(updated)
   }
   useEffect(() => {
-    const timer = window.setInterval(() => setToday(iso()), 30000)
-    return () => window.clearInterval(timer)
-  }, [])
+    function checkIdentity() {
+      if (active.current !== session?.token) return
+      if (!isCurrent(session)) {
+        window.location.reload()
+        return
+      }
+      setToday(iso())
+    }
+    function changed(event: StorageEvent) {
+      if (event.key === 'session' || event.key === null) checkIdentity()
+      if (!session && event.key === 'myGender') setMembers(localMembers())
+      if (event.key === consentKey) cycleChanged()
+    }
+    window.addEventListener('storage', changed)
+    document.addEventListener('visibilitychange', checkIdentity)
+    window.addEventListener('pageshow', checkIdentity)
+    const timer = window.setInterval(checkIdentity, 30000)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('storage', changed)
+      document.removeEventListener('visibilitychange', checkIdentity)
+      window.removeEventListener('pageshow', checkIdentity)
+    }
+  }, [session?.token])
   useEffect(() => {
     let stop = false,
       busy = false,
@@ -330,9 +371,10 @@ function useStore() {
       try {
         while (!stop) {
           const changes = await request<Changes>('sync?after=' + cursor, undefined, session)
-          if (stop) return
+          if (stop || !isCurrent(session)) return
           cursor = changes.cursor
           setRoutineSupport(changes.routines === true)
+          setPersonalSupport(changes.personalization === true)
           if (changes.records.length) {
             // A sync can acknowledge a message even if the POST response was lost.
             const pending = outgoing.current
@@ -359,7 +401,7 @@ function useStore() {
           synced(Date.now())
           if (changes.members.length === 2 && session?.invite) {
             setSession((prev) => {
-              if (!prev?.invite || prev.token !== session.token) return prev
+              if (!prev?.invite || prev.token !== session.token || !isCurrent(session)) return prev
               const { invite, expiresAt, ...paired } = prev
               localStorage.setItem('session', JSON.stringify(paired))
               return paired
@@ -371,7 +413,7 @@ function useStore() {
           }
         }
       } catch (e) {
-        if (stop) return
+        if (stop || !isCurrent(session)) return
         if (e instanceof RequestError && e.code === 'UNAUTHORIZED') {
           auth(null)
           notify('双人空间已解散或登录已失效，已回到本机空间')
@@ -455,7 +497,14 @@ function useStore() {
     }
   }
   async function write(row: Entry, options: WriteOptions = {}) {
-    if (!ready) throw new Error('请等空间加载完成')
+    if (!ready || active.current !== session?.token || !isCurrent(session))
+      throw new Error('请等空间加载完成')
+    if (session && row.kind === 'cycleStatus' && !row.deleted && localStorage.getItem(consentKey) !== 'yes')
+      throw Error('尚未授权分享')
+    const original = rows.find((v) => v.id === row.id)
+    if (!shared.has(row.kind) && (row.memberId !== myId || (original && original.memberId !== myId)))
+      throw Error('只能修改自己的内容')
+    if (personal.has(row.kind) && row.id !== row.kind + '_' + myId) throw Error('只能修改自己的设置')
     if (session) {
       const { kind, id, data, deleted } = row
       const { ifSeq, createOnly, expectedPins } = options
@@ -494,8 +543,7 @@ function useStore() {
     return id
   }
   async function setRoutine(memberId: string, plan: Routine, version: number) {
-    if (!members.some((m) => m.id === memberId) || (session && memberId !== myId))
-      throw Error('只能修改自己的角色作息')
+    if (!members.some((m) => m.id === memberId) || memberId !== myId) throw Error('只能修改自己的角色作息')
     if (session && !routineSupport) throw Error('请连接新版双人服务后再保存作息')
     const id = routineId(memberId)
     const existing = rows.find((row) => row.id === id)
@@ -528,25 +576,124 @@ function useStore() {
     const remaining = await loadLocal()
     if (!active.current) setAll(remaining)
   }
-  async function profile(name: string, partner: string, avatars: number) {
-    if (session) {
-      await request('profile', { name }, session)
-      if (active.current !== session.token) return
-    } else {
-      localStorage.setItem('myName', myId === 'me' ? name : partner)
-      localStorage.setItem('theirName', myId === 'me' ? partner : name)
-    }
-    setMembers((old) =>
-      old.map((m) => (m.id === myId ? { ...m, name } : session ? m : { ...m, name: partner })),
-    )
-    localStorage.setItem('avatars', String(avatars))
-    setAvatarPair(avatars)
+  const me: Member = members.find((m) => m.id === myId) || { id: myId, name: '我' }
+  const other: Member = members.find((m) => m.id !== myId) || { id: '', name: '另一半' }
+  const owned = <K extends 'avatar' | 'look' | 'cover' | 'cycleStatus'>(kind: K, id = myId) =>
+    rows.find((r) => r.kind === kind && r.memberId === id) as Entry<K> | undefined
+  async function setPersonal<K extends 'avatar' | 'look' | 'cover' | 'cycleStatus'>(
+    kind: K,
+    data: Data[K],
+  ) {
+    if (!canPersonalize) throw Error('请更新双人服务后重试')
+    await save(kind, data, kind + '_' + myId, { ifSeq: owned(kind)?.seq ?? 0 })
   }
-  const me = members.find((m) => m.id === myId) || { id: myId, name: '我' }
-  const other = members.find((m) => m.id !== myId) || { id: '', name: '另一半' }
+
+  const fallbackStyle = session
+    ? avatarSets[0].key
+    : avatarSet(Number(localStorage.getItem('avatars') ?? avatarSets[0].key)).key
+  const portrait = owned('avatar')?.data
+  const avatarPair = portrait?.style ?? fallbackStyle
+  const avatarImage = portrait?.image ?? ''
   function avatar(id: string) {
     const side = members.findIndex((m) => m.id === id) === 0 ? 0 : 1
-    return avatarSet(avatarPair).src[side]
+    const prefs = owned('avatar', id)?.data
+    return prefs?.image || avatarSet(prefs?.style ?? fallbackStyle).src[side]
+  }
+  const cover = owned('cover')
+  async function setCover(image: string) {
+    if (image) await setPersonal('cover', { image })
+    else if (cover) await remove(cover)
+  }
+  const looks = useMemo(() => {
+    const legacy: Look[] = session
+      ? defaultLooks
+      : JSON.parse(localStorage.getItem('looks') || 'null') || defaultLooks
+    return defaultLooks.map((base, i) => {
+      const id = members[i]?.id
+      return (id && owned('look', id)?.data) || legacy[i] || base
+    })
+  }, [rows, members, session])
+  async function dress(look: Look) {
+    await setPersonal('look', { hair: look.hair, outfit: look.outfit })
+  }
+
+  const cycleStatus = owned('cycleStatus')
+  const cycleEnabled = me.gender === 'female' && !!cycleStatus
+  // A restored server backup must not grant access to a private diary.
+  const cyclePaused = cycleEnabled && !!session && localStorage.getItem(consentKey) !== 'yes'
+  async function setCycleEnabled(enable: boolean) {
+    if (!enable) {
+      if (session) {
+        localStorage.removeItem(consentKey)
+        cycleChanged()
+      }
+      try {
+        if (cycleStatus) await remove(cycleStatus)
+      } catch (e) {
+        if (!session) throw e
+        throw Error('已暂停更新，服务器尚未确认撤回，请联网重试')
+      }
+      return
+    }
+    if (me.gender !== 'female') throw Error('请先确认个人资料')
+    const records: Period[] = (await (await privateDB()).get('private', diary)) ?? []
+    if (!isCurrent(session)) throw Error('当前空间已切换')
+    if (session) localStorage.setItem(consentKey, 'yes')
+    try {
+      await setPersonal('cycleStatus', { day: today, phase: todayPhase(records, today) })
+    } catch (e) {
+      if (session) localStorage.removeItem(consentKey)
+      cycleChanged()
+      throw e
+    }
+  }
+  // Only refresh an existing opt-in. A concurrent revocation changes its
+  // version, so a late update cannot recreate a deleted status.
+  useEffect(() => {
+    let cancelled = false
+    setCycleSyncFailed(false)
+    if (!ready || !cycleEnabled || cyclePaused || !cycleStatus) return
+    async function refreshPhase() {
+      const records: Period[] = (await (await privateDB()).get('private', diary)) ?? []
+      if (cancelled) return
+      const phase = todayPhase(records, today)
+      if (cycleStatus?.data.day === today && cycleStatus.data.phase === phase) return
+      if (session && connection !== 'connected') throw Error('尚未同步')
+      await setPersonal('cycleStatus', { day: today, phase })
+    }
+    void refreshPhase().catch(() => {
+      if (!cancelled) setCycleSyncFailed(true)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [ready, cycleEnabled, cyclePaused, cycleStatus?.seq, cycleRevision, today, connection, diary])
+  async function profile(name: string, gender: Gender, style: number, image: string) {
+    if (!ready || active.current !== session?.token || !isCurrent(session)) throw Error('请等空间加载完成')
+    const detailsChanged = name !== me.name || gender !== (me.gender ?? 'unspecified')
+    if (detailsChanged) {
+      if (session) {
+        await request('profile', canPersonalize ? { name, gender } : { name }, session)
+        if (active.current !== session.token) return
+        if (gender !== 'female') {
+          localStorage.removeItem(consentKey)
+          if (cycleStatus) void refreshNow.current()
+        }
+      } else {
+        if (cycleStatus && gender !== 'female') await remove(cycleStatus)
+        localStorage.setItem('myName', name)
+        localStorage.setItem('myGender', gender)
+      }
+      setMembers((old) => old.map((m) => (m.id === myId ? { ...m, name, gender } : m)))
+    }
+    if (image !== avatarImage || style !== avatarPair) {
+      try {
+        await setPersonal('avatar', { style, image })
+      } catch (e) {
+        if (detailsChanged) throw Error('昵称和性别已保存，头像尚未确认，请重试')
+        throw e
+      }
+    }
   }
   return {
     session,
@@ -567,7 +714,18 @@ function useStore() {
     ticket,
     avatar,
     avatarPair,
-    switchRole,
+    avatarImage,
+    coverImage: cover?.data.image || '',
+    setCover,
+    canPersonalize,
+    cycleEnabled,
+    cyclePaused,
+    setCycleEnabled,
+    cycleSyncFailed,
+    cycleChanged,
+    diary,
+    cycleStatus,
+    partnerStatus: owned('cycleStatus', other.id),
     setRoutine,
     canSaveRoutine: !session || routineSupport,
     looks,

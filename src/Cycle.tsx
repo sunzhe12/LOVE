@@ -10,16 +10,11 @@ import {
   Trash2,
 } from 'lucide-react'
 import { diff, shift, uid } from './lib/model'
+import { trial } from './lib/entry'
 import { privateDB, useApp, useTask } from './lib/store'
 import './cycle.css'
 
-type Period = {
-  id: string
-  start: string
-  end: string // Empty until the user records an end date.
-  flow: string
-  note: string
-}
+import { todayPhase, phaseCopy, type Period } from './lib/cycle'
 
 const monthOf = (day: string) => day.slice(0, 7) + '-01'
 const order = (rows: Period[]) => [...rows].sort((a, b) => b.start.localeCompare(a.start))
@@ -42,8 +37,97 @@ function validate(record: Period, rows: Period[], today: string) {
   }
 }
 
+function Method() {
+  return (
+    <details className="cycle-method">
+      <summary>周期阶段是怎样估算的？</summary>
+      <p>
+        月经来潮第一天是新周期的开始。卵泡期从这一天延续至排卵，排卵之后才进入黄体期。记录有出血的日期优先显示为经期。
+      </p>
+      <p>
+        我们需要最近 4 次月经开始日。仅当 3 个周期间隔都在 24～38 天、长短相差不超过 7
+        天时，才按这些间隔估计下次月经的大致范围。这是应用的保守规则，不是健康标准。
+      </p>
+      <p>
+        排卵时间会变化。距预计下次月经可能还有 10～16
+        天、已到可能来潮的日期，或资料不足时，暂不判断阶段。连续 8
+        天后仍未记录结束日期，也会暂停推算，请核对记录。
+      </p>
+      <p>
+        日历不能确认排卵。怀孕、哺乳或使用激素避孕方式时推算可能不适用。请勿用来避孕、判断受孕机会或诊断疾病。如有不适或疑虑，请咨询医生。
+      </p>
+      <p>
+        参考资料　
+        <a
+          href="https://www.nhs.uk/conditions/periods/fertility-in-the-menstrual-cycle/"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          英国 NHS
+        </a>{' '}
+        ·{' '}
+        <a
+          href="https://my.clevelandclinic.org/health/body/24417-luteal-phase"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          克利夫兰诊所
+        </a>{' '}
+        ·{' '}
+        <a
+          href="https://womenshealth.gov/menstrual-cycle/your-menstrual-cycle"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          美国女性健康办公室
+        </a>
+      </p>
+    </details>
+  )
+}
+
 export default function Cycle() {
-  const { today, notify } = useApp()
+  const { me, cycleEnabled, session, diary, setCycleEnabled, canPersonalize } = useApp()
+  const { run, busy } = useTask()
+  if (me.gender !== 'female' || !canPersonalize) return <p>请先确认个人资料。</p>
+  if (!cycleEnabled)
+    return (
+      <div className="cycle-panel flow">
+        <div className="care-note">
+          <Droplet size={20} />
+          <span>
+            <b>按自己的节奏记录</b>记下经期和感受，获取每日照顾提示。
+          </span>
+        </div>
+        <p>起止日期、流量、备注和历史只保存在本机，未加密。共用设备时请注意隐私。</p>
+        <p>
+          {session
+            ? '开启后，每天打开应用时会将当天日期和阶段（包括推算结果）同步给本空间的伴侣和服务器。对方可能据此推测经期。重新开启会沿用此空间的本机记录，可随时关闭并撤回。'
+            : '这里是本机空间。开启后仅自己可见。配对后需单独开启，现有记录不会带入双人空间。'}
+        </p>
+        {session && trial && <small role="alert">体验空间使用 HTTP 明文传输，请只用虚构的测试记录。</small>}
+        <small>阶段仅供参考，不能用来避孕或诊断。</small>
+        <button className="primary" disabled={busy} onClick={() => run(() => setCycleEnabled(true))}>
+          {session ? '开启并分享今日阶段' : '开启经期记录'}
+        </button>
+        <Method />
+      </div>
+    )
+  return <Diary key={diary} />
+}
+
+function Diary() {
+  const {
+    today,
+    notify,
+    session,
+    diary,
+    cyclePaused,
+    cycleChanged,
+    cycleSyncFailed,
+    setCycleEnabled,
+    pop,
+  } = useApp()
   const { busy, run } = useTask()
   const [month, setMonth] = useState(() => monthOf(today))
   const [rows, setRows] = useState<Period[]>([])
@@ -55,9 +139,10 @@ export default function Cycle() {
   const form = useRef<HTMLFormElement>(null)
 
   useEffect(() => {
+    if (cyclePaused) return
     let active = true
     privateDB()
-      .then((db) => db.get('private', 'cycles'))
+      .then((db) => db.get('private', diary))
       .then((data) => {
         if (!active) return
         setRows(order(data ?? []))
@@ -69,19 +154,42 @@ export default function Cycle() {
     return () => {
       active = false
     }
-  }, [])
+  }, [diary, cyclePaused])
 
   useEffect(() => {
     form.current?.scrollIntoView({ block: 'nearest' })
   }, [draft?.id])
 
-  if (state !== 'ready')
+  const disable = (
+    <button
+      className="cycle-link"
+      disabled={busy}
+      onClick={() =>
+        run(async () => {
+          await setCycleEnabled(false)
+          pop()
+          notify(session ? '已撤回分享，本机记录保留' : '已关闭，本机记录保留')
+        })
+      }
+    >
+      {session ? '关闭并撤回分享' : '关闭经期记录'}
+    </button>
+  )
+  if (cyclePaused || state !== 'ready')
     return (
-      <p className="cycle-hint" role="status">
-        {state === 'loading' ? '正在读取本机记录…' : '无法读取本机记录，请检查存储权限后重新打开。'}
-      </p>
+      <div className="cycle-panel">
+        <p className="cycle-hint" role="status">
+          {cyclePaused
+            ? '本机已停止更新，服务器上可能仍有旧提醒。请联网撤回分享。'
+            : state === 'loading'
+              ? '正在读取本机记录…'
+              : '无法读取本机记录，请检查存储权限后重新打开。'}
+        </p>
+        {disable}
+      </div>
     )
 
+  const reminder = phaseCopy[todayPhase(rows, today)]
   const ongoing = rows.find((r) => !r.end)
   const editing = draft && (conflict || rows.some((r) => r.id === draft.id))
   const error =
@@ -128,7 +236,7 @@ export default function Cycle() {
       try {
         // Keep all period data in the private object store, including in paired mode.
         const tx = (await privateDB()).transaction('private', 'readwrite')
-        const current: Period[] = order((await tx.store.get('cycles')) ?? [])
+        const current: Period[] = order((await tx.store.get(diary)) ?? [])
         // Preserve unrelated changes from another tab; never overwrite its edit to this row.
         const match = (r: Period) => r.id === record.id
         if (JSON.stringify(current.find(match)) !== JSON.stringify(rows.find(match))) {
@@ -146,9 +254,10 @@ export default function Cycle() {
         }
         const remaining = current.filter((r) => r.id !== record.id)
         const updated = remove ? remaining : order([...remaining, { ...record, note: record.note.trim() }])
-        await tx.store.put(updated, 'cycles')
+        await tx.store.put(updated, diary)
         await tx.done
         setRows(updated)
+        cycleChanged()
         setDraft(null)
         setDeleting('')
         setMonth(monthOf(record.end || record.start))
@@ -166,13 +275,33 @@ export default function Cycle() {
 
   return (
     <div className="cycle-panel">
+      <div className="care-note">
+        <Droplet size={18} />
+        <span>
+          <b>{reminder.label}</b>
+          {reminder.self}
+        </span>
+      </div>
       <div className="cycle-privacy">
         <LockKeyhole size={16} aria-hidden />
         <div>
-          仅保存在本机，不与对方同步。<small>记录未加密，共用设备时请注意隐私。</small>
+          {session ? '仅分享当天日期和阶段，明细只在本机。' : '仅保存在本机。'}
+          <small>阶段仅供参考，不能用于避孕或诊断。</small>
+          {cycleSyncFailed && (
+            <small role="alert">
+              今日阶段尚未同步。对方可能仍看到旧提醒。
+              <button className="cycle-link" onClick={cycleChanged}>
+                重试
+              </button>
+            </small>
+          )}
+          {disable}
         </div>
       </div>
-
+      <Method />
+      {ongoing && duration(ongoing) > 8 && (
+        <p className="cycle-hint">请核对上一次经期是否已结束。若有持续出血或不适，请咨询医生。</p>
+      )}
       <div className="cycle-bar">
         <button
           className="icon"

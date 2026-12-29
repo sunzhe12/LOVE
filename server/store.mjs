@@ -3,12 +3,12 @@ import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import { ApiError, check, checkNewId, MiB, spots, validateRecord } from './validation.mjs'
+import { ApiError, check, checkNewId, MiB, personalKinds, spots, validateRecord } from './validation.mjs'
 
 const digest = (text) => createHash('sha256').update(text).digest('hex')
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
-const shared = new Set(['wish', 'date', 'couple', 'pin'])
-const reusable = new Set(['couple', 'habit', 'pin', 'routine'])
+const shared = new Set(['couple', 'pin'])
+const reusable = new Set([...shared, 'habit', ...personalKinds])
 const targets = "deleted=0 AND kind IN ('echo','pin')"
 const companions = "deleted=0 AND kind='echo'"
 function invitation() {
@@ -52,6 +52,11 @@ export class Store {
         WHERE ${companions};
       CREATE TABLE IF NOT EXISTS aiUsage (day TEXT PRIMARY KEY, calls INTEGER NOT NULL);
     `)
+    // 旧成员和新成员默认都不声明性别，任何版本的资料更新都不能隐式开启共享。
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('members') WHERE name='gender'").get()) {
+      db.exec(`ALTER TABLE members ADD COLUMN gender TEXT NOT NULL DEFAULT 'unspecified'
+        CHECK (gender IN ('unspecified','female','male'))`)
+    }
   }
 
   close() {
@@ -125,9 +130,25 @@ export class Store {
     return member
   }
 
-  profile({ id }, name) {
-    this.db.prepare('UPDATE members SET name=? WHERE id=?').run(name, id)
-    return { id, name }
+  profile({ id, roomId }, name, gender) {
+    check(gender === undefined || ['unspecified', 'female', 'male'].includes(gender), '请选择有效的性别')
+    return this.write(() => {
+      const profile = this.db
+        .prepare(
+          'UPDATE members SET name=?, gender=coalesce(?, gender) WHERE id=? RETURNING id,name,gender',
+        )
+        .get(name, gender ?? null, id)
+      // 改回未设置或男性时，资料变更和撤回周期提醒必须同时成功。
+      if (profile.gender !== 'female') {
+        const status = this.db
+          .prepare(
+            "SELECT * FROM records WHERE roomId=? AND id=? AND memberId=? AND kind='cycleStatus' AND deleted=0",
+          )
+          .get(roomId, 'cycleStatus_' + id, id)
+        if (status) this.#put(roomId, { ...status, deleted: true }, status)
+      }
+      return profile
+    })
   }
 
   leave({ roomId }) {
@@ -139,6 +160,13 @@ export class Store {
     validateRecord(body, memberId)
     const { id, kind, deleted = false, ifSeq, expectedPins, createOnly } = body
     return this.write(() => {
+      if (kind === 'cycleStatus' && !deleted) {
+        const member = this.db
+          .prepare('SELECT gender FROM members WHERE id=? AND roomId=?')
+          .get(memberId, roomId)
+        if (member?.gender !== 'female')
+          throw new ApiError(403, 'FORBIDDEN', '仅女性成员可开启自己的周期提醒')
+      }
       const previous = this.db
         .prepare(
           `SELECT kind,memberId,size,deleted,seq,
@@ -152,7 +180,9 @@ export class Store {
         throw new ApiError(403, 'FORBIDDEN', '只能修改自己发布的内容')
       }
       const liveSeq = previous && !previous.deleted ? previous.seq : 0
-      if (ifSeq !== undefined && ifSeq !== liveSeq)
+      // 撤回优先于同时到达的自动阶段更新。其它写入（含更新阶段）仍须版本一致。
+      const withdraw = kind === 'cycleStatus' && deleted && ifSeq > 0
+      if (!withdraw && ifSeq !== undefined && ifSeq !== liveSeq)
         throw new ApiError(409, 'CONFLICT', '这条记录已发生变化，请刷新后再操作')
       if (expectedPins) this.#checkPinVersions(roomId, expectedPins)
       if (deleted && (!previous || (ifSeq === 0 && previous.deleted)))
@@ -262,17 +292,24 @@ export class Store {
     return { id, kind, data: content, memberId, updatedAt, deleted, seq }
   }
 
-  sync({ roomId }, input) {
+  sync({ roomId, id: memberId }, input) {
     const after = Number(input)
     check(/^\d+$/.test(input) && Number.isSafeInteger(after), '无效的同步游标')
-    const members = this.db.prepare('SELECT id,name FROM members WHERE roomId=? ORDER BY slot').all(roomId)
+    const members = this.db
+      .prepare('SELECT id,name,gender FROM members WHERE roomId=? ORDER BY slot')
+      .all(roomId)
+      .map(({ id, name, gender }) => (id === memberId ? { id, name, gender } : { id, name }))
     const records = []
     let bytes = 0
     let hasMore = false
     let cursor = after
     // 只保留记录最新版本，删除后保留空标记。读取时不把整本相册装进内存。
-    const rows = this.db.prepare('SELECT * FROM records WHERE roomId=? AND seq>? ORDER BY seq LIMIT 101')
-    for (const row of rows.iterate(roomId, after)) {
+    // Backgrounds only decorate the owner's home page. Omit the image even
+    // from the partner's raw increment stream, including on a fresh install.
+    const rows = this.db.prepare(
+      "SELECT * FROM records WHERE roomId=? AND seq>? AND (kind!='cover' OR memberId=?) ORDER BY seq LIMIT 101",
+    )
+    for (const row of rows.iterate(roomId, after, memberId)) {
       if (records.length >= 100 || bytes + row.size > 4 * MiB) {
         hasMore = true
         break
@@ -281,7 +318,7 @@ export class Store {
       records.push(unpack(row))
       cursor = row.seq
     }
-    return { members, records, cursor, hasMore, routines: true }
+    return { members, records, cursor, hasMore, routines: true, personalization: true }
   }
 
   chargeAI(limit) {

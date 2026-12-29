@@ -633,13 +633,6 @@ select:focus {
 .controls .actions button {
   border-radius: 24px;
 }
-.controls .switch-person {
-  border-top: 1px solid var(--line);
-  padding-top: 12px;
-}
-.night .controls .switch-person {
-  border-color: #ffffff19;
-}
 
 @media (max-width: 830px) {
   :root {
@@ -986,4 +979,44 @@ select:focus {
   .shortcuts span {
     transition: none;
   }
+}
+
+.banner-wrap {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  flex: 1 0 auto;
+}
+.banner-wrap .banner {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.banner-wrap .banner[data-custom] {
+  background-position: center;
+  background-size: cover;
+}
+.banner-wrap .cover-edit {
+  position: absolute;
+  z-index: 1;
+  bottom: 5px;
+  right: 6px;
+  width: 44px;
+  height: 44px;
+  color: white;
+  border-radius: 50%;
+  background: radial-gradient(circle, #14131175 53%, transparent 56%);
+}
+.cover-form img {
+  width: 100%;
+  aspect-ratio: 2.1;
+  object-fit: cover;
+  border-radius: 18px;
+}
+.cover-form .row button {
+  flex: 1;
+  font-size: 14px;
+  padding-inline: 6px;
+}
+.record-readonly b {
+  white-space: pre-wrap;
 }

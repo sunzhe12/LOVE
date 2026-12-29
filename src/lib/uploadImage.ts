@@ -34,7 +34,7 @@ function asDataURL(blob: Blob) {
   })
 }
 
-export async function compressPhoto(file: File) {
+export async function compressPhoto(file: File, crop?: { width: number; height: number }) {
   if (!file.size) throw Error('没有读取到照片，请检查相册权限后重选')
   if (file.size > maxFileBytes) throw Error('照片超过 40 MB，请先导出较小的版本')
   if (
@@ -61,14 +61,15 @@ export async function compressPhoto(file: File) {
         )
       image.src = url
     })
-    const { width, height } = photoSize(image.naturalWidth, image.naturalHeight)
-    if (image.naturalWidth > width && typeof createImageBitmap === 'function') {
+    const full = photoSize(image.naturalWidth, image.naturalHeight)
+    const { width, height } = crop ?? full
+    if (image.naturalWidth > full.width && typeof createImageBitmap === 'function') {
       // Decode directly to the target size where supported. Other WebViews can draw the image below.
       try {
         bitmap = await createImageBitmap(file, {
           imageOrientation: 'from-image',
-          resizeWidth: width,
-          resizeHeight: height,
+          resizeWidth: full.width,
+          resizeHeight: full.height,
           resizeQuality: 'high',
         })
       } catch {
@@ -88,7 +89,17 @@ export async function compressPhoto(file: File) {
       canvas.height = Math.max(1, Math.round(height * factor))
       ctx.fillStyle = 'white'
       ctx.fillRect(0, 0, canvas.width, canvas.height)
-      ctx.drawImage(source, 0, 0, canvas.width, canvas.height)
+      if (crop) {
+        // Crop the same centre region on resized bitmaps and on the WebView fallback.
+        const w = bitmap?.width ?? image.naturalWidth
+        const h = bitmap?.height ?? image.naturalHeight
+        const scale = Math.min(w / width, h / height)
+        const sw = width * scale,
+          sh = height * scale
+        ctx.drawImage(source, (w - sw) / 2, (h - sh) / 2, sw, sh, 0, 0, canvas.width, canvas.height)
+      } else {
+        ctx.drawImage(source, 0, 0, canvas.width, canvas.height)
+      }
       const result = await jpeg(canvas, quality)
       if (result.size <= maxPhotoBytes) return await asDataURL(result)
     }

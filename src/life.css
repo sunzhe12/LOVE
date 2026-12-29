@@ -46,8 +46,7 @@
 }
 .postcard small,
 .focus-photo small,
-.habit-status small,
-.switch-person {
+.habit-status small {
   overflow-wrap: anywhere;
 }
 .life-detail,
@@ -168,13 +167,19 @@
   font-size: 13px;
   padding: 4px;
 }
-.swatches span {
+.swatches span,
+.look-color span {
   width: 40px;
   height: 40px;
   border-radius: 50%;
   display: grid;
   place-items: center;
   color: white;
+}
+.look-color {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 .swatches button[aria-pressed='true'] span {
   outline: 2px solid var(--accent);
@@ -188,15 +193,6 @@
 }
 .controls .actions {
   margin-bottom: 0;
-}
-.room-layout .switch-person,
-.switch-person {
-  color: var(--muted);
-  font-size: 13px;
-  min-height: 36px;
-}
-.switch-person svg {
-  width: 16px;
 }
 @media (max-width: 830px) {
   .dashboard > .shortcuts {

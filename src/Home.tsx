@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import {
   CalendarDays,
   Camera,
@@ -8,7 +8,6 @@ import {
   Heart,
   HeartHandshake,
   ListChecks,
-  LockKeyhole,
   MessageCircle,
   PencilLine,
   Plus,
@@ -23,6 +22,8 @@ import { useApp, useTask, type Screen, type Panel } from './lib/store'
 import { diff, iso, md, moods, relative, stamp, time, type Entry } from './lib/model'
 import { Parallel, Mini } from './Life'
 import { trial } from './lib/entry'
+import { personalImage } from './lib/personalImage'
+import { phaseCopy } from './lib/cycle'
 import { gifts } from './lib/life'
 
 export function Avatar({ id }: { id: string }) {
@@ -75,32 +76,150 @@ export function Delete({ onDelete }: { onDelete: () => Promise<void> }) {
   )
 }
 function Banner() {
-  const { start, today, me, other, open } = useApp()
+  const { start, today, me, other, open, coverImage, canPersonalize } = useApp()
   return (
-    <button className="banner" onClick={() => open('start')} aria-label="设置在一起的日期">
-      <span className="couple">
-        <span>{me.name}</span> <Heart fill="currentColor" /> <span>{other.name}</span>
-      </span>
-      {start ? (
-        <>
-          <span className="days">
-            <span>在一起</span> <b>{Math.max(0, diff(today, start))}</b> 天
-          </span>
-          <span className="since">
-            <CalendarDays />
-            {start.replaceAll('-', '.')} 起
-          </span>
-        </>
-      ) : (
-        <>
-          <strong>相遇的那一天</strong>
-          <span className="since">
-            <Plus />
-            设置恋爱日期
-          </span>
-        </>
+    <div className="banner-wrap">
+      <button
+        className="banner"
+        onClick={() => open('start')}
+        aria-label="设置在一起的日期"
+        data-custom={!!coverImage || undefined}
+        style={
+          coverImage
+            ? {
+                backgroundImage:
+                  'linear-gradient(90deg, #15110dd9, #17121170 55%, #19110d12), url("' + coverImage + '")',
+              }
+            : undefined
+        }
+      >
+        <span className="couple">
+          <span>{me.name}</span> <Heart fill="currentColor" /> <span>{other.name}</span>
+        </span>
+        {start ? (
+          <>
+            <span className="days">
+              <span>在一起</span> <b>{Math.max(0, diff(today, start))}</b> 天
+            </span>
+            <span className="since">
+              <CalendarDays />
+              {start.replaceAll('-', '.')} 起
+            </span>
+          </>
+        ) : (
+          <>
+            <strong>相遇的那一天</strong>
+            <span className="since">
+              <Plus />
+              设置恋爱日期
+            </span>
+          </>
+        )}
+      </button>
+      {canPersonalize && (
+        <button className="cover-edit" aria-label="更换主页背景" onClick={() => open('cover')}>
+          <Camera size={18} />
+        </button>
       )}
-    </button>
+    </div>
+  )
+}
+
+export function Cover() {
+  const { coverImage, setCover, session, pop, notify } = useApp()
+  const [image, preview] = useState(coverImage)
+  const picker = useRef<HTMLInputElement>(null)
+  const { busy, run } = useTask()
+  return (
+    <div className="flow cover-form">
+      <img src={image || '/art/tide.webp'} alt="背景预览" />
+      <input
+        hidden
+        type="file"
+        accept="image/*"
+        aria-label="上传主页背景"
+        ref={picker}
+        disabled={busy}
+        onChange={(event) => {
+          const file = event.currentTarget.files?.[0]
+          event.currentTarget.value = ''
+          if (file) void run(async () => preview(await personalImage(file, 'cover')))
+        }}
+      />
+      <div className="row">
+        <button className="soft" disabled={busy} onClick={() => picker.current?.click()}>
+          <Camera size={17} />
+          从相册选择
+        </button>
+        <button className="soft" disabled={busy || !image} onClick={() => preview('')}>
+          恢复默认
+        </button>
+      </div>
+      <small>
+        照片会居中裁切，建议使用横图。
+        {session ? '图片会保存在双人服务上，只向你的账号显示。' : '只保存在本机，不会带入新配对的空间。'}
+        {session && trial && '体验空间使用 HTTP 明文传输，请只用示例照片。'}
+      </small>
+      <button
+        className="primary"
+        disabled={busy || image === coverImage}
+        onClick={() =>
+          run(async () => {
+            await setCover(image)
+            pop()
+            notify(image ? '已更换主页背景' : '已恢复默认背景')
+          })
+        }
+      >
+        保存背景
+      </button>
+    </div>
+  )
+}
+
+function CycleReminders() {
+  const { cycleEnabled, cyclePaused, cycleStatus, partnerStatus, cycleSyncFailed, today, other, open } =
+    useApp()
+  const own =
+    cycleEnabled && !cyclePaused && cycleStatus?.data.day === today && !cycleSyncFailed
+      ? phaseCopy[cycleStatus.data.phase]
+      : undefined
+  const theirs = partnerStatus?.data.day === today ? phaseCopy[partnerStatus.data.phase] : undefined
+  return (
+    <>
+      {own && (
+        <button className="care-note" data-testid="cycle-self" onClick={() => open('cycle')}>
+          <Droplet size={18} />
+          <span>
+            <b>{own.label}</b>
+            {own.self}
+          </span>
+          <ChevronRight size={16} />
+        </button>
+      )}
+      {cyclePaused && (
+        <button className="care-note" onClick={() => open('cycle')}>
+          分享尚未确认撤回，点此查看
+        </button>
+      )}
+      {cycleEnabled && !cyclePaused && cycleSyncFailed && (
+        <button className="care-note" onClick={() => open('cycle')}>
+          <Droplet size={18} />
+          今日阶段尚未更新，点此查看
+        </button>
+      )}
+      {theirs && (
+        <div className="care-note" data-testid="cycle-partner">
+          <HeartHandshake size={18} />
+          <span>
+            <b>
+              {other.name} · {theirs.label}
+            </b>
+            {theirs.partner}
+          </span>
+        </div>
+      )}
+    </>
   )
 }
 function TodayMood() {
@@ -188,14 +307,23 @@ export function DateRow({ item }: { item: Entry<'date'> & { left: number } }) {
   )
 }
 function WishRow({ item }: { item: Entry<'wish'> }) {
-  const { open, save, notify } = useApp()
+  const { open, save, notify, me } = useApp()
+  const mine = item.memberId === me.id
   const { run, busy } = useTask()
   return (
     <div className={'wish-line ' + (item.data.done ? 'done' : '')}>
       <button
         className="icon"
-        disabled={busy}
-        aria-label={item.data.done ? '取消完成' : '完成心愿'}
+        disabled={busy || !mine}
+        aria-label={
+          !mine
+            ? item.data.done
+              ? '对方的心愿已完成'
+              : '对方的心愿待完成'
+            : item.data.done
+              ? '取消完成'
+              : '完成心愿'
+        }
         onClick={() =>
           run(async () => {
             await save('wish', { ...item.data, done: !item.data.done }, item.id, { ifSeq: item.seq })
@@ -208,6 +336,7 @@ function WishRow({ item }: { item: Entry<'wish'> }) {
       <button className="grow" onClick={() => open('wish', { id: item.id })}>
         <b>{item.data.text}</b>
         {item.data.date && <small>{item.data.date}</small>}
+        {!mine && <small>对方的心愿 · 只读</small>}
       </button>
       <button
         className="icon pink"
@@ -220,17 +349,18 @@ function WishRow({ item }: { item: Entry<'wish'> }) {
   )
 }
 export function Home() {
-  const { open, navigate, dates, photos, session, members, other, connection } = useApp()
+  const { open, navigate, dates, photos, session, members, other, connection, cycleEnabled } = useApp()
   const quick: [Panel, string, typeof CalendarDays][] = [
     ['dates', '纪念日', CalendarDays],
     ['wishes', '心愿单', ListChecks],
-    ['cycle', '生理期', Droplet],
+    cycleEnabled ? ['cycle', '生理期', Droplet] : ['moods', '心情日记', Smile],
     ['writer', 'AI 灵感', Sparkles],
   ]
   return (
     <div className="dashboard">
       <div className="home-lead">
         <Banner />
+        <CycleReminders />
         {(trial || (session && members.length === 1)) && (
           <button className="connection-note" onClick={() => open('pair')}>
             <HeartHandshake />
@@ -298,23 +428,25 @@ export function Home() {
   )
 }
 export function RecordMenu() {
-  const { open, navigate } = useApp()
+  const { open, navigate, cycleEnabled } = useApp()
   const items = [
     ['upload', '照片', Camera],
     ['mood', '心情', Smile],
     ['date', '纪念日', CalendarDays],
     ['wish', '心愿', ListChecks],
-    ['cycle', '生理期', LockKeyhole],
+    ['cycle', '生理期', Droplet],
     ['writer', 'AI 灵感', Sparkles],
   ] as const
   return (
     <div className="choices">
-      {items.map(([key, title, Icon]) => (
-        <button key={key} onClick={() => open(key)}>
-          <Icon />
-          {title}
-        </button>
-      ))}
+      {items
+        .filter(([key]) => key !== 'cycle' || cycleEnabled)
+        .map(([key, title, Icon]) => (
+          <button key={key} onClick={() => open(key)}>
+            <Icon />
+            {title}
+          </button>
+        ))}
       <button onClick={() => navigate('chat')}>
         <MessageCircle />
         发消息
@@ -323,25 +455,14 @@ export function RecordMenu() {
   )
 }
 export function Notices() {
-  const { unread, navigate, dates, session, open, other, messages, life } = useApp()
+  const { dates, open, other, life } = useApp()
   const replies = [...life.echoes.values()]
     .filter((r) => r.memberId === other.id)
     .sort((a, b) => b.updatedAt - a.updatedAt)
     .slice(0, 3)
   return (
     <div className="flow">
-      <button className="line" onClick={() => navigate('chat')}>
-        <MessageCircle />
-        {unread ? unread + ' 条新消息' : messages.length ? '查看聊天记录' : '开始聊天'}
-        <ChevronRight />
-      </button>
-      {(!session || !other.id) && (
-        <button className="line" onClick={() => open('pair')}>
-          <HeartHandshake />
-          邀请另一半
-          <ChevronRight />
-        </button>
-      )}
+      <CycleReminders />
       {replies.length > 0 && (
         <>
           <h3>最近收到的回应</h3>
@@ -376,7 +497,7 @@ export function Notices() {
   )
 }
 export function History({ panel }: { panel: 'moods' | 'wishes' | 'dates' }) {
-  const { moods: history, wishes, dates, me, other, session, open, remove } = useApp()
+  const { moods: history, wishes, dates, me, other, open, remove } = useApp()
   const [filter, setFilter] = useState(0)
   const show = wishes.filter((x) => !filter || x.data.done === (filter === 2))
   const [next, label] = (
@@ -410,7 +531,7 @@ export function History({ panel }: { panel: 'moods' | 'wishes' | 'dates' }) {
               <small>
                 {iso(stamp(item))} · {time(stamp(item))}
               </small>
-              {(!session || item.memberId === me.id) && <Delete onDelete={() => remove(item)} />}
+              {item.memberId === me.id && <Delete onDelete={() => remove(item)} />}
             </div>
           </article>
         ))
@@ -442,7 +563,7 @@ export function History({ panel }: { panel: 'moods' | 'wishes' | 'dates' }) {
   )
 }
 export function EditRecord({ panel, id, text: prefill }: Screen) {
-  const { wishes, dates, start, rows, today, save, notify, pop, open, remove } = useApp()
+  const { wishes, dates, start, rows, today, save, notify, pop, open, remove, me, other } = useApp()
   const current = (panel === 'date' ? dates : wishes).find((r) => r.id === id)
   // Keep the version the draft was based on, even when a sync refreshes current.
   const version = panel === 'start' ? rows.find((r) => r.kind === 'couple')?.seq : current?.seq
@@ -461,6 +582,32 @@ export function EditRecord({ panel, id, text: prefill }: Screen) {
       : panel === 'start' && date > today
         ? '恋爱开始日期不能晚于今天'
         : ''
+  if (current && current.memberId !== me.id)
+    return (
+      <div className="flow record-readonly">
+        <small>{other.name} 创建 · 仅本人可修改</small>
+        <b>{current.data.text}</b>
+        <p>
+          {current.data.date || '暂未定日期'}
+          {current.kind === 'date'
+            ? current.data.yearly
+              ? ' · 每年重复'
+              : ''
+            : current.data.done
+              ? ' · 已完成'
+              : ' · 待完成'}
+        </p>
+        {current.kind === 'wish' && (
+          <button
+            className="soft"
+            onClick={() => open('writer', { task: 'plan', text: current.data.text })}
+          >
+            <Sparkles />
+            帮我做计划
+          </button>
+        )}
+      </div>
+    )
   function reload() {
     setBaseVersion(version)
     setText(current?.data.text ?? '')

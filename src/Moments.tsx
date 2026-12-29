@@ -29,7 +29,7 @@ import { useApp, useTask, request, type Screen } from './lib/store'
 import { Avatar, Delete, Empty, Head } from './Home'
 import { DailyCaption } from './Routines'
 import { atHome, type Daily } from './lib/routines'
-import { PhotoLife, Mini, SwitchPerson } from './Life'
+import { PhotoLife, Mini } from './Life'
 import { gifts, objects, actionKeys } from './lib/life'
 const Scene = lazy(() => import('./room/RoomScene'))
 
@@ -341,11 +341,11 @@ export function Album() {
   )
 }
 export function PhotoDetail({ id }: { id?: string }) {
-  const { photos, me, session, navigate, open, pop, remove } = useApp()
+  const { photos, me, navigate, open, pop, remove } = useApp()
   const item = photos.find((p) => p.id === id)
   if (!item) return <Empty>照片已删除</Empty>
   const { data } = item
-  const editable = !session || item.memberId === me.id
+  const editable = item.memberId === me.id
   return (
     <div className="flow">
       <img className="full-photo" src={data.image} alt={data.text || '相册照片'} />
@@ -744,7 +744,6 @@ export function Room() {
             )}
           </>
         )}
-        <SwitchPerson />
       </div>
     </section>
   )
@@ -757,7 +756,7 @@ const hints: Record<Task, string> = {
 }
 export function Writer(s: Screen) {
   const { session, wishes, photos, notify, open, save, pop, me } = useApp()
-  const target = photos.find((r) => r.id === s.id && (!session || r.memberId === me.id))
+  const target = photos.find((r) => r.id === s.id && r.memberId === me.id)
   const [revision] = useState(target?.seq)
   const result = useRef<HTMLTextAreaElement>(null)
   const [task, setTask] = useState<Task>(s.task || 'summary')

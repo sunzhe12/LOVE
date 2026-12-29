@@ -133,7 +133,13 @@ try {
   // Received messages must stay in server order even if the other handset's clock runs slow.
   await b.clock.setFixedTime(new Date('2022-01-01T08:00:00Z'))
   await send(b, '弹窗遮挡时仍未读')
-  await text(dialog(a), '1 条新消息').waitFor()
+  await a.locator('nav i').waitFor({ state: 'attached' })
+  assert.equal(
+    await dialog(a)
+      .getByRole('button', { name: /新消息|查看聊天记录|开始聊天|邀请另一半/ })
+      .count(),
+    0,
+  )
   await tap(a, '关闭')
   await a.locator('nav i').waitFor({ state: 'detached' })
   assert.equal(await a.locator('.bubble').last().textContent(), '弹窗遮挡时仍未读')

@@ -76,36 +76,81 @@ try {
   await tab('我们')
   const sheet = p.getByRole('dialog')
   const pair = p.locator('.us-people img')
-  const checkPair = async (left, right) => {
+  const cycle = p.locator('.us-list').getByRole('button', { name: '生理期', exact: true })
+  const checkPair = async (left) => {
     const images = await pair.evaluateAll(async (images) => {
       await Promise.all(images.map((img) => img.decode()))
       return images.map((img) => img.getAttribute('src'))
     })
-    assert.deepEqual(
-      images,
-      [left, right].map((name) => '/art/' + name + '.webp'),
-    )
+    assert.equal(images.length, 2)
+    assert.ok(images[0] === left, '本人的头像显示错误')
+    assert.equal(images[1], '/art/shore-right.webp', '不能联动切换另一半的头像')
   }
-  await checkPair('shore-left', 'shore-right')
-  for (const [title, left, right] of [
-    ['甜蜜日常', 'ink-left', 'ink-right'],
-    ['猫猫和狗狗', 'pet-cat', 'pet-dog'],
-    ['海边肖像', 'shore-left', 'shore-right'],
-  ]) {
-    await press('编辑资料')
-    await sheet.getByRole('button', { name: title }).tap()
-    await sheet.getByRole('button', { name: '保存', exact: true }).tap()
-    await sheet.waitFor({ state: 'hidden' })
-    await checkPair(left, right)
+  const reloadProfile = async () => {
     await p.reload()
     await p.locator('.banner').waitFor()
     await tab('我们')
-    await checkPair(left, right)
+  }
+  const saveProfile = async () => {
+    await sheet.getByRole('button', { name: '保存', exact: true }).tap()
+    await sheet.waitFor({ state: 'hidden' })
+  }
+  await checkPair('/art/shore-left.webp')
+  assert.equal(await cycle.count(), 0)
+  assert.equal(await p.locator('.us-people button').count(), 1)
+  await press('编辑我的头像')
+  assert.equal(await sheet.getByLabel('另一半的昵称').count(), 0)
+  assert.equal(await sheet.getByRole('button', { name: '未设置', pressed: true }).count(), 1)
+  const picker = sheet.getByLabel('上传头像')
+  const preview = sheet.getByAltText('头像预览')
+  await picker.setInputFiles({
+    name: 'bad.svg',
+    mimeType: 'image/svg+xml',
+    buffer: Buffer.from('<svg/>'),
+  })
+  await p.getByText('请选择 JPG、PNG 或 WebP 照片').waitFor()
+  assert.equal(await preview.getAttribute('src'), '/art/shore-left.webp')
+  const pickPhoto = async () => {
+    await picker.setInputFiles('public/art/tide.webp')
+    await sheet.locator('img[src^="data:image/jpeg;base64,"]').waitFor()
+    return preview.evaluate(async (img) => {
+      await img.decode()
+      return { width: img.naturalWidth, height: img.naturalHeight, src: img.src }
+    })
+  }
+  const firstPreview = await pickPhoto()
+  assert.equal(firstPreview.width, 512)
+  assert.equal(firstPreview.height, 512)
+  await press('女')
+  await press('关闭')
+  await checkPair('/art/shore-left.webp')
+  assert.equal(await cycle.count(), 0, '关闭未保存的资料不能修改设置')
+  await press('编辑资料')
+  const saved = await pickPhoto()
+  await press('女')
+  await saveProfile()
+  await checkPair(saved.src)
+  await reloadProfile()
+  await checkPair(saved.src)
+  assert.match(await cycle.innerText(), /未开启/)
+  for (const [title, left] of [
+    ['甜蜜日常', '/art/ink-left.webp'],
+    ['猫猫和狗狗', '/art/pet-cat.webp'],
+    ['海边肖像', '/art/shore-left.webp'],
+  ]) {
+    await press('编辑资料')
+    await press('男')
+    await sheet.getByRole('button', { name: title }).tap()
+    await saveProfile()
+    await checkPair(left)
+    await reloadProfile()
+    await checkPair(left)
+    assert.equal(await cycle.count(), 0)
   }
   assert.deepEqual(errors, [])
   console.log(
     name +
-      ' 通过三组成对头像切换与保存、拼图及搜索、竖横屏导航、舞台尺寸、动作切换、主题还原与减少动态效果检查',
+      ' 通过个人头像校验、预览、保存与重置，性别选填与周期入口，拼图及搜索、竖横屏导航、舞台尺寸、动作切换、主题还原与减少动态效果检查',
   )
 } finally {
   await close()

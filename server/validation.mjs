@@ -40,11 +40,11 @@ function date(value, allowEmpty = false) {
 }
 
 // 只接收客户端重编码的位图，拒绝远程跟踪地址、SVG 和非图像数据。
-function image(value) {
-  const bad = '请上传 JPEG、PNG 或 WebP 照片'
+function image(value, jpegOnly = false) {
+  const bad = jpegOnly ? '请上传 JPEG 图片' : '请上传 JPEG、PNG 或 WebP 照片'
   check(typeof value === 'string', bad)
   const prefix = /^data:image\/(jpeg|png|webp);base64,/.exec(value)
-  check(prefix, bad)
+  check(prefix && (!jpegOnly || prefix[1] === 'jpeg'), bad)
   const base64 = value.slice(prefix[0].length)
   check(base64.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(base64), bad)
   const bytes = Buffer.from(base64.slice(0, 32), 'base64')
@@ -67,20 +67,25 @@ const schema = {
   habit: ['action', 'gift', 'state'],
   pin: ['spot', 'photoId'],
   routine: ['weekday', 'weekend'],
+  avatar: ['image', 'style'],
+  cover: ['image'],
+  look: ['hair', 'outfit'],
+  cycleStatus: ['day', 'phase'],
 }
 
 const actions = ['hug', 'dance', 'picnic', 'walk', 'photo', 'rest']
 export const spots = ['table', 'shelf', 'wall']
 const validId = (value) => typeof value === 'string' && /^[A-Za-z0-9_-]{1,96}$/.test(value)
 const validSeq = (value) => Number.isSafeInteger(value) && value >= 0
-const routineId = /^routine_[0-9a-f-]{36}$/
+export const personalKinds = new Set(['routine', 'avatar', 'cover', 'look', 'cycleStatus'])
+const personalId = new RegExp('^(' + [...personalKinds].join('|') + ')_[0-9a-f-]{36}$')
 const activities = new Set(['auto', 'work', 'read', 'tea', 'music', 'nap'])
 const habitId = new RegExp('^habit_([0-9a-f-]{36})_(' + actions.join('|') + ')$')
 
 // 旧版自定义记录若恰好用了新标识，仍可原样编辑和删除。
 export function checkNewId({ kind, id }) {
   check(kind === 'pin' || !spots.some((spot) => id === 'pin_' + spot), '该标识已保留给小屋摆设')
-  check(kind === 'routine' || !routineId.test(id), '该标识已保留给角色作息')
+  check(personalKinds.has(kind) || !personalId.test(id), '该标识已保留给成员个人设置')
   check(kind === 'habit' || !habitId.test(id), '该标识已保留给习惯选择')
 }
 
@@ -113,9 +118,9 @@ export function validateRecord(body, memberId) {
     check(match, '习惯选择应使用固定标识')
     if (match[1] !== memberId) throw new ApiError(403, 'FORBIDDEN', '只能修改自己的习惯选择')
   }
-  if (kind === 'routine') {
-    if (id !== 'routine_' + memberId) throw new ApiError(403, 'FORBIDDEN', '只能修改自己的角色作息')
-    check(validSeq(ifSeq), '请提供作息的版本')
+  if (personalKinds.has(kind)) {
+    if (id !== kind + '_' + memberId) throw new ApiError(403, 'FORBIDDEN', '只能修改自己的个人设置')
+    check(validSeq(ifSeq), '请提供记录版本')
   }
   if (deleted === true) {
     if (data !== undefined) keys(data, [])
@@ -136,6 +141,19 @@ export function validateRecord(body, memberId) {
   if (kind === 'mood') string(data.mood, 16)
   if (kind === 'wish') check(typeof data.done === 'boolean')
   if (kind === 'date') check(typeof data.yearly === 'boolean')
+  if (kind === 'avatar') {
+    check([0, 2, 4].includes(data.style), '头像样式无效')
+    if (data.image !== '') image(data.image, true)
+  }
+  if (kind === 'cover') image(data.image, true)
+  if (kind === 'look') {
+    check(['brown', 'black', 'honey'].includes(data.hair), '发色无效')
+    check(['rose', 'mint', 'sky', 'lilac', 'orange'].includes(data.outfit), '服装颜色无效')
+  }
+  if (kind === 'cycleStatus') {
+    date(data.day)
+    check(['period', 'follicular', 'luteal', 'unknown'].includes(data.phase), '周期阶段无效')
+  }
   if (kind === 'routine') {
     for (const day of [data.weekday, data.weekend]) {
       check(

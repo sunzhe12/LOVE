@@ -28,6 +28,31 @@ async function pair(p, name, invite) {
   await panel.getByLabel('我的昵称').fill(name)
   await tap(panel, invite ? '确认加入' : '生成邀请码')
 }
+async function wear(p, color) {
+  await tap(sheet(p), color)
+  await sheet(p).getByRole('button', { name: color, pressed: true }).waitFor()
+}
+async function viewPartner(p, name, color) {
+  await tap(sheet(p), name)
+  await sheet(p).getByText('只有对方可以更换自己的装扮。').waitFor()
+  assert.equal(await sheet(p).locator('.swatches button').count(), 0)
+  await sheet(p).locator('.look-color').filter({ hasText: color }).waitFor()
+}
+async function pairedLooks(a, b) {
+  for (const p of [a, b]) await tap(p, '换装')
+  assert.equal(await btn(sheet(a), '莓粉').getAttribute('aria-pressed'), 'true', '本机换装不带入双人空间')
+  await viewPartner(a, '星星', '薄荷')
+  await wear(b, '天蓝')
+  await sheet(a).locator('.look-color').filter({ hasText: '天蓝' }).waitFor()
+  await tap(sheet(a), '云云')
+  await wear(a, '蜂蜜')
+  await viewPartner(b, '云云', '蜂蜜')
+  await tap(sheet(b), '星星')
+  assert.equal(await btn(sheet(b), '天蓝').getAttribute('aria-pressed'), 'true')
+  assert.equal(await btn(sheet(b), '墨黑').getAttribute('aria-pressed'), 'true')
+  for (const p of [a, b]) await tap(sheet(p), '关闭')
+  console.log('双端换装默认选中本人，装扮实时同步、各自独立、对方只读')
+}
 try {
   const a = await page(390, 844, 1, withWebkit),
     b = await page(320, 568)
@@ -41,6 +66,10 @@ try {
   await a.locator('.scene[data-closeup="0"]').waitFor()
   await tap(a, '唤猫')
   assert.equal(await a.locator('.scene').getAttribute('data-closeup'), null)
+  await tap(a, '换装')
+  await wear(a, '丁香')
+  await viewPartner(a, '阿屿', '薄荷')
+  await tap(sheet(a), '关闭')
   await tap(a, '作息')
   assert.ok(await btn(sheet(a), '全部恢复默认').isDisabled())
   await tap(sheet(a), '周末')
@@ -57,8 +86,12 @@ try {
   await scene(a, 'music-read')
   await tap(a, '作息')
   await tap(sheet(a), '阿屿')
-  await sheet(a).getByLabel('上午活动').selectOption('music')
-  await tap(sheet(a), '保存作息')
+  assert.ok(await sheet(a).getByLabel('上午活动').isDisabled())
+  assert.equal(await sheet(a).getByTestId('routine-save').count(), 0)
+  assert.equal(await btn(sheet(a), '全部恢复默认').count(), 0)
+  await tap(sheet(a), '自由试演')
+  await sheet(a).getByTestId('try-1-music').tap()
+  await tap(sheet(a), '看看这一幕')
   await scene(a, 'music-music')
   await tap(a, '作息')
   await tap(sheet(a), '自由试演')
@@ -67,7 +100,7 @@ try {
   await tap(sheet(a), '看看这一幕')
   await scene(a, 'tea-nap')
   await tap(a, '结束试演，回到日常')
-  await scene(a, 'music-music')
+  await scene(a, 'music-read')
   await hour(a, now + 4 * 3600000)
   await scene(a, 'read-work')
   await tap(a, '回忆')
@@ -96,8 +129,13 @@ try {
   await hour(a, now)
   await a.reload()
   await tab(a, '小屋')
-  await scene(a, 'music-music')
-  console.log('本机两人独立保存、跨时段刷新、撤销、同项共处、近看和唤猫、试演、横屏六种动作与重载通过')
+  await scene(a, 'music-read')
+  await tap(a, '换装')
+  assert.equal(await btn(sheet(a), '丁香').getAttribute('aria-pressed'), 'true')
+  await tap(sheet(a), '关闭')
+  console.log(
+    '本机作息与换装仅本人可改、跨时段刷新、撤销、同项共处、近看和唤猫、试演、横屏六种动作与重载通过',
+  )
   await pair(a, '云云')
   await pair(b, '星星', await sheet(a).locator('code').innerText())
   await sheet(a).getByText('云云 和 星星 已配对').waitFor()
@@ -108,6 +146,7 @@ try {
     await tab(p, '小屋')
     await scene(p, 'work-read')
   }
+  await pairedLooks(a, b)
   const writes = []
   for (const p of [a, b])
     p.on('request', (req) => {

@@ -15,7 +15,7 @@ import {
   WifiOff,
 } from 'lucide-react'
 import { Provider, useApp, type Tab, type Panel, type Screen } from './lib/store'
-import { Home, History, EditRecord, Mood, RecordMenu, Notices } from './Home'
+import { Home, Cover, History, EditRecord, Mood, RecordMenu, Notices } from './Home'
 import { Chat, Album, PhotoDetail, Room, Writer } from './Moments'
 import { Upload } from './Upload'
 import { RoutineEditor } from './Routines'
@@ -51,6 +51,7 @@ const titles: Record<Panel, string> = {
   wishes: '心愿单',
   wish: '添加心愿',
   cycle: '生理期',
+  cover: '主页背景',
   upload: '记录照片',
   detail: '照片详情',
   writer: 'AI 灵感',
@@ -87,6 +88,8 @@ function contents(s: Screen) {
       return <Mood />
     case 'notice':
       return <Notices />
+    case 'cover':
+      return <Cover />
     case 'cycle':
       return <Cycle />
     case 'upload':
@@ -110,14 +113,19 @@ function Sheet({
   top: boolean
   children: ReactNode
 }) {
-  const { pop, dismiss } = useApp()
+  const { pop, dismiss, rows, me } = useApp()
+  const readOnly =
+    s.id &&
+    (s.panel === 'date' || s.panel === 'wish') &&
+    rows.some((r) => r.id === s.id && r.memberId !== me.id)
   const body = useRef<HTMLElement>(null)
   useEffect(() => {
     if (top) body.current?.focus({ preventScroll: true })
   }, [top])
   const title =
     s.id && ['date', 'wish', 'upload'].includes(s.panel)
-      ? '编辑' + ({ date: '纪念日', wish: '心愿', upload: '照片' } as Record<string, string>)[s.panel]
+      ? (readOnly ? '查看' : '编辑') +
+        ({ date: '纪念日', wish: '心愿', upload: '照片' } as Record<string, string>)[s.panel]
       : titles[s.panel]
   return (
     <div
@@ -211,7 +219,6 @@ function App() {
             <div className="tools" hidden={waiting}>
               <button className="icon" aria-label="消息与提醒" onClick={() => open('notice')}>
                 <Bell />
-                {!!unread && <i />}
               </button>
               <button className="primary" aria-label="记录" disabled={!ready} onClick={() => open('add')}>
                 <Plus />
@@ -232,12 +239,9 @@ function App() {
             <section className="card flow waiting-for-sync">
               <WifiOff aria-hidden />
               <h2>双人记录暂未载入</h2>
-              <p>网络恢复后会自动同步。你仍可查看本机保存的生理期记录。</p>
+              <p>网络恢复后会自动同步，个人记录将在确认身份后显示。</p>
               <button className="primary" onClick={() => open('pair')}>
                 查看连接
-              </button>
-              <button className="soft" onClick={() => open('cycle')}>
-                生理期 · 仅本机
               </button>
             </section>
           ) : (

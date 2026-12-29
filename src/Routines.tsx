@@ -125,7 +125,7 @@ export function RoutineEditor({ daily, showDaily }: Screen) {
   const [edits, setEdits] = useState<{ initial: Routine; seq: number; plan: Routine }>()
   const member: Member = members.find((m) => m.id === owner) ?? me
   const side = members[1]?.id === owner ? 1 : 0
-  const editable = canSaveRoutine && (!session || me.id === owner)
+  const editable = canSaveRoutine && me.id === owner
   const saved = scheduleOf(rows, owner)
   const seq = saved?.seq ?? 0
   const initial = edits?.initial ?? saved?.data ?? emptyRoutine()
@@ -137,6 +137,7 @@ export function RoutineEditor({ daily, showDaily }: Screen) {
     [editable, photos, owner, type, now],
   )
   function adjust(plan: Routine) {
+    if (!editable || busy || stale) return
     const dirty = (['weekday', 'weekend'] as const).some((day) =>
       plan[day].some((v, i) => v !== initial[day][i]),
     )
@@ -176,7 +177,7 @@ export function RoutineEditor({ daily, showDaily }: Screen) {
       {tryMode ? (
         <>
           <TryPair pair={pair} change={changePair} />
-          <small>给两个人各选一件事。试演只在当前画面播放，退出后恢复作息。</small>
+          <small>试演只在当前画面播放，不会修改任何人的作息或同步给对方。</small>
           <button className="primary" onClick={() => finish(pair)}>
             <Play />
             看看这一幕

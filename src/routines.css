@@ -322,6 +322,9 @@
   height: 100%;
   cursor: pointer;
 }
+.time-choice select:disabled {
+  cursor: default;
+}
 .time-choice:focus-within {
   outline: 2px solid var(--warm);
   outline-offset: -1px;

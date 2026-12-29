@@ -245,3 +245,51 @@
 .cycle-confirm .cycle-link:first-of-type {
   color: var(--muted);
 }
+
+.care-note {
+  background: #fff3f4;
+  color: #75394c;
+  font-size: 13px;
+  line-height: 1.55;
+  border-radius: 18px;
+  width: 100%;
+  padding: 13px 15px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  text-align: left;
+  gap: 11px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.care-note span {
+  flex: 1;
+  min-width: 0;
+}
+.care-note b {
+  display: block;
+  font-size: 14px;
+}
+.care-note svg {
+  flex: none;
+  color: #b33d61;
+}
+.cycle-panel .care-note {
+  margin-bottom: 8px;
+}
+.cycle-method {
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--muted);
+}
+.cycle-method summary {
+  cursor: pointer;
+  padding: 11px 0;
+}
+.cycle-method a {
+  color: var(--cycle-berry);
+  text-decoration: underline;
+}
+.cycle-method p {
+  margin: 0 0 10px;
+}

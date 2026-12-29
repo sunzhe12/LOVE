@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Capacitor } from '@capacitor/core'
 import {
   CalendarDays,
+  Camera,
   Check,
   ChevronRight,
   Copy,
@@ -10,7 +11,6 @@ import {
   HeartHandshake,
   Link2,
   ListChecks,
-  LockKeyhole,
   PencilLine,
   RefreshCw,
   ShieldCheck,
@@ -20,13 +20,29 @@ import {
 } from 'lucide-react'
 import { Avatar, Delete, Empty } from './Home'
 import { avatarSet, avatarSets } from './lib/avatars'
-import { diff, iso, stamp, time } from './lib/model'
+import { diff, iso, stamp, time, type Gender } from './lib/model'
+import { personalImage } from './lib/personalImage'
 import { defaultBase, request, useApp, useTask, type Screen, type Session } from './lib/store'
 import { trial, trialPermission, invitationLink } from './lib/entry'
 import './settings.css'
 
 export function Settings() {
-  const { me, other, open, session, connection, start, today, dates, wishes, moods, rows } = useApp()
+  const {
+    me,
+    other,
+    open,
+    session,
+    connection,
+    start,
+    today,
+    dates,
+    wishes,
+    moods,
+    rows,
+    cycleEnabled,
+    cyclePaused,
+    cycleSyncFailed,
+  } = useApp()
   const hasSamples = !session && rows.some((row) => row.sample)
   const status = !session
     ? '本机空间'
@@ -35,6 +51,17 @@ export function Settings() {
       : other.id
         ? '已配对'
         : '等待另一半'
+  const cycleHint = !cycleEnabled
+    ? '未开启'
+    : cyclePaused
+      ? '待撤回'
+      : !session
+        ? '仅本机'
+        : cycleSyncFailed || connection !== 'connected'
+          ? '等待同步'
+          : other.id
+            ? '已分享阶段'
+            : '已开启'
   const items = [
     ['dates', CalendarDays, '纪念日', dates.length + ' 个'],
     [
@@ -44,7 +71,7 @@ export function Settings() {
       '已完成 ' + wishes.filter((w) => w.data.done).length + ' / ' + wishes.length,
     ],
     ['moods', Smile, '心情日记', moods.length + ' 条'],
-    ['cycle', Droplet, '生理期', '仅本机'],
+    ['cycle', Droplet, '生理期', cycleHint],
     ['writer', Sparkles, 'AI 灵感', '总结与文案'],
   ] as const
   return (
@@ -60,15 +87,22 @@ export function Settings() {
           </button>
         </div>
         <div className="us-people">
-          <button onClick={() => open('profile')}>
+          <button aria-label="编辑我的头像" aria-describedby="us-my-name" onClick={() => open('profile')}>
             <Avatar id={me.id} />
-            <b>{me.name}</b>
+            <b id="us-my-name">{me.name}</b>
           </button>
           <Heart aria-hidden fill="currentColor" />
-          <button onClick={() => open(session ? 'pair' : 'profile')}>
-            <Avatar id={other.id} />
-            <b>{other.id ? other.name : '邀请加入'}</b>
-          </button>
+          {other.id ? (
+            <span>
+              <Avatar id={other.id} />
+              <b>{other.name}</b>
+            </span>
+          ) : (
+            <button onClick={() => open('pair')}>
+              <Avatar id={other.id} />
+              <b>邀请加入</b>
+            </button>
+          )}
         </div>
         <button className="us-since" onClick={() => open('start')}>
           {start ? (
@@ -92,19 +126,23 @@ export function Settings() {
         <div className="head">
           <h2>我们的记录</h2>
         </div>
-        {items.map(([panel, Icon, title, hint]) => (
-          <button key={panel} onClick={() => open(panel)}>
-            <span className={'us-badge us-' + panel}>
-              <Icon size={19} />
-            </span>
-            {title}
-            <small>
-              {panel === 'cycle' && <LockKeyhole size={12} />}
-              {hint}
-            </small>
-            <ChevronRight />
-          </button>
-        ))}
+        {items
+          .filter(([panel]) => panel !== 'cycle' || me.gender === 'female')
+          .map(([panel, Icon, title, hint]) => (
+            <button
+              key={panel}
+              aria-label={panel === 'cycle' ? title : undefined}
+              aria-describedby={panel === 'cycle' ? 'us-cycle-status' : undefined}
+              onClick={() => open(panel)}
+            >
+              <span className={'us-badge us-' + panel}>
+                <Icon size={19} />
+              </span>
+              {title}
+              <small id={panel === 'cycle' ? 'us-cycle-status' : undefined}>{hint}</small>
+              <ChevronRight />
+            </button>
+          ))}
       </section>
       <section className="card us-list us-options">
         <button onClick={() => open('privacy')}>
@@ -124,60 +162,152 @@ export function Settings() {
   )
 }
 
+const genderOptions = [
+  ['unspecified', '未设置'],
+  ['female', '女'],
+  ['male', '男'],
+] as const
+
 function Profile() {
-  const { me, other, session, avatarPair, profile, pop, notify } = useApp()
+  const {
+    me,
+    members,
+    session,
+    avatarPair,
+    avatarImage,
+    profile,
+    pop,
+    notify,
+    canPersonalize,
+    cycleEnabled,
+  } = useApp()
+  const side = members[0]?.id === me.id ? 0 : 1
+  const picker = useRef<HTMLInputElement>(null)
   const [name, setName] = useState(me.name)
-  const [partner, setPartner] = useState(other.name)
-  const [avatars, setAvatars] = useState(avatarPair)
+  const [gender, setGender] = useState<Gender>(me.gender ?? 'unspecified')
+  const [style, setStyle] = useState(avatarPair)
+  const [image, setImage] = useState(avatarImage)
   const { run, busy } = useTask()
+  const { run: readFile, busy: reading } = useTask()
+  const locked = busy || reading
   return (
     <form
       className="flow"
       onSubmit={(e) => {
         e.preventDefault()
+        if (locked || !name.trim()) return
         void run(async () => {
-          await profile(name.trim(), partner.trim(), avatars)
+          await profile(name.trim(), gender, style, image)
           pop()
           notify('资料已更新')
         })
       }}
     >
+      {canPersonalize ? (
+        <div>
+          <div className="us-avatar-picker">
+            <input
+              hidden
+              type="file"
+              aria-label="上传头像"
+              ref={picker}
+              accept="image/*"
+              disabled={locked}
+              onChange={(event) => {
+                const file = event.currentTarget.files?.[0]
+                event.currentTarget.value = ''
+                if (file) void readFile(async () => setImage(await personalImage(file, 'avatar')))
+              }}
+            />
+            <button
+              type="button"
+              disabled={locked}
+              aria-label="从相册选择"
+              onClick={() => picker.current?.click()}
+            >
+              <img src={image || avatarSet(style).src[side]} alt="头像预览" />
+              <span>
+                <Camera />
+                {reading ? '处理中…' : '从相册选择'}
+              </span>
+            </button>
+            <small>也可选用下方头像，保存后生效</small>
+          </div>
+          <div role="group" aria-label="预设头像" className="us-avatar-options">
+            {avatarSets.map(({ key, title, src }) => (
+              <button
+                key={key}
+                type="button"
+                disabled={locked}
+                aria-pressed={!image && style === key}
+                onClick={() => {
+                  setStyle(key)
+                  setImage('')
+                }}
+              >
+                <span>
+                  <img src={src[side]} alt="" />
+                  {!image && style === key && <Check aria-hidden />}
+                </span>
+                {title}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <small>当前双人服务仅支持修改昵称，请更新服务后设置头像和性别。</small>
+      )}
       <label>
         我的昵称
-        <input maxLength={32} required value={name} onChange={(e) => setName(e.target.value)} />
+        <input
+          disabled={busy}
+          maxLength={32}
+          required
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+        />
       </label>
-      {!session && (
-        <label>
-          另一半的昵称
-          <input maxLength={32} required value={partner} onChange={(e) => setPartner(e.target.value)} />
-        </label>
-      )}
-      <div>
-        <h3>成对头像</h3>
-        <div className="us-avatar-options">
-          {avatarSets.map(({ key, title, src }) => (
-            <button
-              key={title}
-              type="button"
-              aria-pressed={avatars === key}
-              onClick={() => setAvatars(key)}
-            >
-              <span>
-                <img src={src[0]} alt="" />
-                <img src={src[1]} alt="" />
-              </span>
-              {title}
-              {avatars === key && <Check size={14} />}
-            </button>
-          ))}
+      {canPersonalize && (
+        <div className="us-gender">
+          <b>
+            我的性别 <small>选填 · 不向伴侣展示</small>
+          </b>
+          <div role="group" aria-label="我的性别" className="segments">
+            {genderOptions.map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                className={gender === value ? 'selected' : ''}
+                aria-pressed={gender === value}
+                disabled={busy}
+                onClick={() => setGender(value)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {cycleEnabled && gender !== 'female' ? (
+            <small role="alert">
+              保存后将关闭生理期提醒{session && '并撤回阶段分享'}，记录明细仍保留在本机。
+            </small>
+          ) : gender === 'female' ? (
+            <small>
+              保存后可在「我们 → 生理期」{cycleEnabled ? '关闭提醒' : '自愿开启提醒'}。
+              {session && '开启后仅向伴侣分享当天阶段，'}记录明细只留在本机。
+            </small>
+          ) : gender === 'unspecified' ? (
+            <small>选择「女」并保存后，可在「我们」中设置生理期提醒。</small>
+          ) : null}
         </div>
-      </div>
-      <p>
+      )}
+      <small>
         {session
-          ? '对方会看到你更新的昵称，头像样式仅在此设备生效。'
-          : '本机空间的昵称和头像保存在当前设备。'}
-      </p>
-      <button className="primary" disabled={busy || !name.trim() || (!session && !partner.trim())}>
+          ? trial
+            ? '体验空间使用 HTTP 传输，请只使用示例照片。'
+            : '昵称和头像将同步到双人空间。'
+          : '本机资料只保存在当前设备，配对后需单独设置。'}
+      </small>
+      <button className="primary" disabled={locked || !name.trim()}>
         保存
       </button>
     </form>
@@ -401,7 +531,7 @@ function Pair({ session }: { session: Session }) {
       <div className="flow">
         <h3>只断开本机连接？</h3>
         <p>
-          这会移除当前设备的登录凭据。服务器上的双人空间和记录仍会保留，另一半仍能访问。当前没有找回功能，断开后你可能无法再次进入此空间。
+          这会移除当前设备的登录凭据。另一半仍能访问共享记录，包括已分享的阶段。若要撤回分享，请先恢复连接并关闭生理期提醒。断开后无法找回登录凭据，也无法再打开此空间在本机的生理期明细。
         </p>
         <div className="us-confirm">
           <button className="soft" onClick={() => setDisconnect(false)}>
@@ -431,7 +561,9 @@ function Pair({ session }: { session: Session }) {
           <strong>
             {me.name} 和 {other.name} 已配对
           </strong>
-          <small>聊天、相册、心情、纪念日、心愿、回应、摆放与习惯选择都会同步。</small>
+          <small>
+            你们可以看到彼此的头像、聊天、相册、心情、纪念日、心愿和小屋动态。个人资料只由本人修改。
+          </small>
           {trial && (
             <button className="primary" onClick={() => navigate('home')}>
               开始双人体验
@@ -541,7 +673,7 @@ function Confirm({ leave }: { leave: boolean }) {
       <h3>{leave ? '解散后，两台设备都会失去访问权限。' : '清除本机的示例内容？'}</h3>
       <p>
         {leave
-          ? '服务器上的聊天、照片、心情、纪念日、心愿、回应、摆放和习惯选择将被永久删除，也无法再用邀请码找回。本机空间和生理期记录会保留。'
+          ? '服务器上的个人资料、照片、聊天和其他双人记录将永久删除，无法找回。此空间的生理期明细留在本机，但解散后无法再打开，请提前另存。本机空间记录不受影响。'
           : '将移除示例日期、心愿、聊天、心情、照片和回应。已删除照片上的回应与固定位置也会移除。其他个人记录会保留。'}
       </p>
       <div className="us-confirm">
@@ -601,7 +733,7 @@ function Message({ id }: { id?: string }) {
         <Copy />
         复制消息
       </button>
-      {(!session || mine) && (
+      {mine && (
         <>
           {session && <small>删除后，对方也将看不到这条消息。</small>}
           <Delete
@@ -631,12 +763,17 @@ function Privacy() {
       <div>
         <h3>双人空间</h3>
         <p>
-          昵称、恋爱日期、聊天、照片、心情、纪念日、心愿、照片回应、物件摆放和习惯选择会保存到所选服务器，另一半加入后可见。共享记录未做端到端加密，服务器管理者也可能读取。
+          昵称、头像、恋爱日期、聊天、照片、心情、纪念日、心愿、照片回应、物件摆放、角色外观、作息和习惯选择会保存到所选服务器，另一半加入后可获取。个人首页背景和选填的性别也会保存在服务器上，只向本人返回。双人空间未做端到端加密，服务器管理者也可能读取这些资料。
         </p>
       </div>
       <div>
         <h3>生理期</h3>
-        <p>仅保存在本机，不与伴侣同步。此设备上的记录和登录凭据没有独立密码保护，请妥善保管设备。</p>
+        <p>
+          生理期默认关闭。在「编辑资料」中选择「女」并保存后，可在「我们」中自愿开启。经期起止日期、流量和备注只存本机，按空间和身份分开保存。
+        </p>
+        <p>
+          在双人空间开启后，服务器会同步当天日期和阶段，分别为你们显示提醒。关闭功能或更改性别后停止分享，已保存的副本无法远程撤回。本机记录和登录凭据没有独立密码保护，请妥善保管设备。
+        </p>
       </div>
       <div>
         <h3>照片与写作</h3>

@@ -1,3 +1,4 @@
+import type { Look } from './life.ts'
 import type { Routine } from './routines.ts'
 export const actions = {
   hug: '拥抱',
@@ -25,10 +26,16 @@ export const tasks: Record<Task, string> = {
   caption: '照片文案',
   plan: '约会计划',
 }
-export type Member = { id: string; name: string }
+export type Gender = 'unspecified' | 'female' | 'male'
+export type Member = { id: string; name: string; gender?: Gender }
+export type Phase = 'period' | 'follicular' | 'luteal' | 'unknown'
 export type Gift = 'tea' | 'flower' | 'star'
 export type Spot = 'table' | 'shelf' | 'wall'
 export type Data = {
+  avatar: { image: string; style: number }
+  cover: { image: string }
+  look: Look
+  cycleStatus: { day: string; phase: Phase }
   routine: Routine
   echo: { photoId: string; companionId: string; gift: Gift; text: string }
   habit: { action: Action; gift: Gift; state: 'yes' | 'no' }

@@ -94,6 +94,7 @@ async function local(p) {
   }
   p.on('request', record)
   await detail(p, '周末的下午茶')
+  assert.equal(await button(dialog(p), '删除').count(), 0, '不可删除对方的照片')
   await reply(p, '只留在这台手机上的下午茶')
   await p.reload()
   await detail(p, '周末的下午茶')
@@ -103,22 +104,24 @@ async function local(p) {
   await inSheet(p, 'echo-open').waitFor()
   assert.equal(await inSheet(p, 'echo-text').count(), 0)
   await tap(dialog(p), '关闭')
-  await tab(p, '小屋')
-  await control(p, 'switch-person').click()
-  await detail(p, '周末的下午茶')
-  assert.equal(await inSheet(p, 'echo-open').count(), 0, '切换为拍照人后不可回应自己')
+  await detail(p, '海边的落日')
+  assert.equal(await inSheet(p, 'echo-open').count(), 0, '不可回应自己的照片')
   await tap(dialog(p), '关闭')
   await tab(p, '小屋')
-  await control(p, 'switch-person').click()
+  await chooseHabit(p)
+  assert.equal(await control(p, 'switch-person').count(), 0)
+  await inSheet(p, 'habit-yes').click()
+  await inSheet(p, 'habit-inactive').filter({ hasText: '我 · 递杯茶' }).waitFor()
+  assert.equal(await inSheet(p, 'habit-preview').count(), 0, '本机不能替对方同意')
+  await tap(dialog(p), '关闭')
   p.off('request', record)
   assert.deepEqual(posts, [])
-  console.log('本机回应编辑、刷新、撤回和角色切换均未发起网络写入')
+  console.log('本机回应编辑、刷新、撤回、仅本人可选习惯均未发起网络写入')
 }
 
-async function postcard(p) {
-  await upload(p, '今天的第一杯', iso(), 1)
-  await tab(p, '小屋')
-  await control(p, 'switch-person').click()
+async function postcard(p, partner) {
+  await pair(partner, p)
+  await upload(partner, '今天的第一杯', iso(), 1)
   await upload(p, '窗边喝一杯', iso(), 2)
   await tab(p, '首页')
   await text(p, '试着拼在一起').click()
@@ -137,8 +140,12 @@ async function postcard(p) {
   await inSheet(p, 'echo-save').click()
   await text(p, '翻看两张照片').click()
   await inSheet(p, 'echo-companion').filter({ hasText: '刚烤好的甜点' }).waitFor()
+  await detail(partner, '今天的第一杯')
+  await inSheet(partner, 'echo-text').filter({ hasText: '隔空碰杯' }).waitFor()
+  await inSheet(partner, 'echo-companion').filter({ hasText: '刚烤好的甜点' }).waitFor()
   await p.close()
-  console.log('同日提议、手动换为新拍配图、草稿保留与首页双图回看通过')
+  await partner.close()
+  console.log('双端同日提议、手动换为新拍配图、草稿保留与首页双图回看通过')
 }
 
 const first = '草坪上的蓝莓'
@@ -210,6 +217,11 @@ async function habits(a, b) {
     await tap(dialog(p), '关闭')
     await control(p, 'room-learned').waitFor()
   }
+  await chooseHabit(a)
+  await inSheet(a, 'habit-preview').click()
+  await control(a, 'room-learned').waitFor()
+  await tap(a, '结束预演，回到小屋')
+  await control(b, 'room-learned').waitFor()
   await a.reload()
   await room(a, fresh)
   await control(a, 'room-learned').waitFor()
@@ -259,9 +271,9 @@ async function cleanup(a, b) {
 
 const { page, close, errors } = await setup()
 try {
+  await postcard(await page(320, 760), await page())
   const a = await page()
   const b = await page(375, 812)
-  await postcard(await page(320, 760))
   await local(a)
   await pair(a, b)
   await setUpPhotos(a, b)

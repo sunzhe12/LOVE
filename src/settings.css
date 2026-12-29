@@ -54,7 +54,7 @@
   justify-content: center;
   gap: 2px;
 }
-.us-people > button {
+.us-people > :is(button, span) {
   min-width: 0;
   flex: 0 1 112px;
   display: grid;
@@ -144,6 +144,34 @@
   color: var(--ink);
   background: var(--surface);
 }
+.us-avatar-picker,
+.us-avatar-picker button {
+  display: grid;
+  justify-items: center;
+}
+.us-avatar-picker button {
+  gap: 10px;
+  padding: 0 12px 5px;
+}
+.us-avatar-picker img {
+  width: 82px;
+  height: 82px;
+  border: 2px solid white;
+  border-radius: 50%;
+  box-shadow: 0 3px 14px #2a20111f;
+}
+.us-avatar-picker span {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 14px;
+  color: var(--warm);
+  font-weight: 600;
+}
+.us-avatar-picker svg {
+  width: 17px;
+  height: 17px;
+}
 .us-avatar-options,
 .us-confirm {
   display: grid;
@@ -159,7 +187,7 @@
   display: block;
   min-width: 0;
   border: 1px solid var(--line);
-  padding: 14px 4px;
+  padding: 9px 2px;
   text-align: center;
   color: var(--muted);
   font-size: 13px;
@@ -171,28 +199,40 @@
   background: var(--paper);
 }
 .us-avatar-options span {
-  display: flex;
-  justify-content: center;
-  margin-bottom: 7px;
+  display: block;
+  position: relative;
+  width: 38px;
+  margin: 0 auto 5px;
 }
 .us-avatar-options img {
-  width: min(38px, 46%);
+  width: 100%;
   aspect-ratio: 1;
   border: 2px solid white;
   border-radius: 50%;
 }
-.us-avatar-options img + img {
-  margin-left: -7px;
-}
 .us-avatar-options svg {
-  margin-left: 4px;
-  width: 14px;
-  height: 14px;
-  vertical-align: middle;
+  position: absolute;
+  right: -5px;
+  bottom: 0;
+  width: 16px;
+  height: 16px;
+  color: white;
+  background: var(--ink);
+  border-radius: 50%;
+  padding: 2px;
+  stroke-width: 3px;
 }
-.us-list small svg {
-  width: 12px;
-  height: 12px;
+.us-gender {
+  display: grid;
+  gap: 8px;
+  font-size: 14px;
+}
+.us-gender b {
+  font-weight: 550;
+}
+.us-gender small[role='alert'] {
+  color: var(--warm);
+  font-weight: 550;
 }
 .us-top button svg,
 .us-since small svg {
@@ -270,6 +310,29 @@
 }
 .us-privacy h3 {
   margin-bottom: 4px;
+}
+@media (max-height: 700px) {
+  .sheet[data-sheet='profile'] .flow {
+    gap: 10px;
+  }
+  .us-avatar-picker button {
+    display: flex;
+    padding-bottom: 0;
+  }
+  .us-avatar-picker img {
+    width: 56px;
+    height: 56px;
+  }
+  .us-avatar-picker small {
+    display: none;
+  }
+  .us-avatar-options button {
+    padding-block: 6px;
+  }
+  .us-avatar-options span {
+    width: 32px;
+    margin-bottom: 3px;
+  }
 }
 @media (min-width: 760px) {
   .us-layout {

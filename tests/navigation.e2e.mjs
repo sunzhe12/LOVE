@@ -21,11 +21,23 @@ try {
   await tap('编辑资料')
   const name = '长昵称🐈'.repeat(6)
   await p.getByLabel('我的昵称').fill(name)
-  await p.getByLabel('另一半的昵称').fill('A'.repeat(32))
+  assert.equal(await p.getByLabel('另一半的昵称').count(), 0)
+  await tap('女')
   await tap('保存')
   await p.getByRole('dialog').waitFor({ state: 'hidden' })
+  await tap('生理期')
+  await tap('开启经期记录')
+  await p.getByText('还没有记录，选一天开始吧。').waitFor()
+  await tap('关闭')
   await tab('首页')
   await fit('首页长昵称')
+  await p.setViewportSize({ width: 1024, height: 768 })
+  await p.waitForTimeout(180)
+  assert.ok(
+    (await p.locator('.banner').boundingBox()).y < (await p.locator('.shortcuts').boundingBox()).y,
+    '触屏横屏时首页封面在快捷入口上方',
+  )
+  await p.setViewportSize({ width: 320, height: 568 })
   await tap('记录')
   for (const [entry, title] of [
     ['照片', '记录照片'],
@@ -66,6 +78,13 @@ try {
   await tap('消息与提醒')
   await panel('消息与提醒')
   await fit('提醒')
+  assert.equal(
+    await p
+      .getByRole('dialog')
+      .getByRole('button', { name: /查看聊天记录|开始聊天|邀请另一半/ })
+      .count(),
+    0,
+  )
   await tap('关闭')
   await tab('我们')
   await tap('隐私与数据')
@@ -119,10 +138,7 @@ try {
   await p.reload()
   await p.getByText('双人记录暂未载入').waitFor()
   assert.equal(await p.locator('.banner').count(), 0)
-  await tap('生理期 · 仅本机')
-  await panel('生理期')
-  await p.getByText('还没有记录，选一天开始吧。').waitFor()
-  await tap('关闭')
+  assert.equal(await p.getByRole('button', { name: /生理期/ }).count(), 0)
   await tap('查看连接')
   await tap('只断开本机连接')
   await tap('取消')

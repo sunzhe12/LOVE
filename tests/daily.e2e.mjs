@@ -74,7 +74,12 @@ async function cycles(p) {
     await sheet(target).getByLabel('开始日期').fill(start)
     await sheet(target).getByLabel('结束日期').fill(end)
   }
+  await tap(p, '我们')
+  await tap(p, '编辑资料')
+  await tap(p, '女')
+  await tap(p, '保存')
   await tap(p, '生理期')
+  await tap(p, '开启经期记录')
   await tap(p, '记录生理期')
   await dates(p, '2024-01-30', '2024-02-02')
   await tap(p, '进行中')
@@ -125,17 +130,17 @@ async function cycles(p) {
   console.log('跨月经期、重叠校验、开关还原、并发编辑与删除通过')
 }
 
-async function paired(a, b) {
-  for (const p of [a, b]) {
+async function paired(a, partner) {
+  for (const p of [a, partner]) {
     await tap(p, '我们')
     await tap(p, '邀请另一半')
     if (p === a) await tap(a, '生成邀请码')
     else {
-      await tap(b, '加入空间')
-      await sheet(b)
+      await tap(partner, '加入空间')
+      await sheet(partner)
         .getByPlaceholder('输入 16 位邀请码')
         .fill(await sheet(a).locator('code').innerText())
-      await tap(b, '确认加入')
+      await tap(partner, '确认加入')
     }
   }
   await sheet(a)
@@ -149,6 +154,20 @@ async function paired(a, b) {
   await tap(a, '保存')
   await tap(a, '做蛋糕')
   await wish(a).fill('奶油蛋糕')
+  await tap(partner, '心愿单')
+  await sheet(partner).getByText('做蛋糕', { exact: true }).click()
+  await sheet(partner)
+    .getByText(/仅本人可修改/)
+    .waitFor()
+  assert.equal(await button(partner, '保存').count(), 0)
+  assert.equal(await button(partner, '删除').count(), 0)
+  await tap(partner, '关闭')
+  // A second tab using the same identity can cause a real edit conflict.
+  const opened = a.waitForEvent('popup')
+  await a.evaluate(() => void window.open(location.href, '_blank'))
+  const b = await opened
+  b.setDefaultTimeout(9000)
+  b.on('pageerror', (err) => errors.push(err))
   await tap(b, '心愿单')
   await tap(b, '做蛋糕')
   await wish(b).fill('草莓蛋糕')
@@ -171,7 +190,7 @@ async function paired(a, b) {
   assert.ok(await button(a, '保存').isDisabled())
   await tap(a, '关闭')
   await tap(b, '关闭')
-  console.log('双手机同步后旧稿无法覆盖新内容或删除他人修改，草稿保留与主动重载通过')
+  console.log('伴侣只读、本人多窗口编辑冲突、草稿保留与主动重载通过')
 
   // Force a common year regardless of the machine's timezone and actual test date.
   await a.clock.setFixedTime(await a.evaluate(() => new Date(2026, 1, 28, 12).getTime()))
@@ -186,11 +205,18 @@ async function paired(a, b) {
   await show(sheet(a), '平年按 2月28日计算')
   await fits(a)
   await sheet(a).getByText('初见').click()
+  await partner.getByText('初见', { exact: true }).click()
+  await sheet(partner)
+    .getByText(/仅本人可修改/)
+    .waitFor()
+  assert.equal(await button(partner, '删除').count(), 0)
+  assert.equal(await button(partner, '保存').count(), 0)
+  await tap(partner, '关闭')
   await b.getByText('初见').click()
   await sheet(a).getByLabel('纪念日名称').fill('初见的那天')
   await sheet(b).getByLabel('纪念日名称').fill('初次见面')
   await sheet(b).getByLabel('每年重复').uncheck()
-  // Hold the first request in flight until the partner's update reaches the server.
+  // Hold the first request in flight until the second tab's update reaches the server.
   const release = Promise.withResolvers()
   await a.route(
     '**/api/record',
@@ -217,6 +243,8 @@ async function paired(a, b) {
   await tap(a, '删除')
   await tap(a, '确认删除')
   await b.getByText('初次见面').waitFor({ state: 'hidden' })
+  await partner.getByText('初次见面').waitFor({ state: 'hidden' })
+  await b.close()
   console.log('提醒入口、闰日纪念日、慢网并发保存拦截与跨端删除通过')
 }
 

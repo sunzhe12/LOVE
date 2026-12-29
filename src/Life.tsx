@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { hairColor, outfitColor } from './room/palette'
-import { ArrowRight, Check, ChevronRight, Pin, Repeat2, Plus, Heart, Sparkles, Undo2 } from 'lucide-react'
+import { ArrowRight, Check, ChevronRight, Pin, Plus, Heart, Sparkles, Undo2 } from 'lucide-react'
 import { useApp, useTask, type Screen } from './lib/store'
 import { actions, relative, type Gift, type Action, type Spot } from './lib/model'
 import {
@@ -432,15 +432,6 @@ function Keepsakes() {
     </div>
   )
 }
-export function SwitchPerson() {
-  const { session, me, other, switchRole } = useApp()
-  return session ? null : (
-    <button className="switch-person" data-testid="switch-person" onClick={switchRole}>
-      <Repeat2 />
-      本机体验 · {me.name}，切换为{other.name}
-    </button>
-  )
-}
 function Habits({ action: preferred }: Screen) {
   const { life, me, other, session, save, notify, open, navigate } = useApp()
   const { run, busy } = useTask()
@@ -529,7 +520,9 @@ function Habits({ action: preferred }: Screen) {
               ? '这个习惯已停用'
               : mine && theirs
                 ? '选择不同，暂未生效'
-                : '等两个人都选好'}
+                : session
+                  ? '等两个人都选好'
+                  : '配对后，两个人分别确认'}
         </b>
         <small>
           我 · {status(mine)}　{other.name} · {status(theirs)}
@@ -546,7 +539,11 @@ function Habits({ action: preferred }: Screen) {
         disabled={busy || (mine?.state === 'yes' && mine.gift === gift)}
         onClick={() => decide(true)}
       >
-        {mine?.state === 'yes' && mine.gift === gift ? '我已确认' : '我同意教会小屋「' + gifts[gift] + '」'}
+        {mine?.state === 'yes' && mine.gift === gift
+          ? '我已确认'
+          : session
+            ? '我同意教会小屋「' + gifts[gift] + '」'
+            : '本机保存我的选择'}
       </button>
       <button
         className="soft"
@@ -556,8 +553,8 @@ function Habits({ action: preferred }: Screen) {
       >
         停用这个习惯
       </button>
-      {!session && <SwitchPerson />}
       <small>
+        {!session && '本机选择不会带入双人空间。'}
         只根据照片动作和送出的礼物提议。双方选择相同后，没有真人回应的同类照片会播放小屋动画。动画不会代发消息。任一方都能停用。
       </small>
     </div>
@@ -574,18 +571,34 @@ const colors = {
   orange: ['蜜橘', outfitColor.orange],
 }
 function LookPanel() {
-  const { looks, dress, members, avatar } = useApp()
-  const [i, select] = useState(0)
+  const { looks, dress, members, me, avatar, session, canPersonalize } = useApp()
+  const { busy, run } = useTask()
+  const [owner, select] = useState(me.id)
+  const look = looks[members.findIndex((m) => m.id === owner)]
+  const mine = owner === me.id
+  const editable = mine && canPersonalize
   function swatches<K extends keyof Look>(attr: K, options: Look[K][]) {
+    if (!editable) {
+      const [label, background] = colors[look[attr]]
+      return (
+        <div className="look-color">
+          <span style={{ background }} />
+          {label}
+        </div>
+      )
+    }
     return (
       <div className="swatches">
         {options.map((c) => (
           <button
             key={c}
-            aria-pressed={looks[i][attr] === c}
-            onClick={() => dress(looks.map((l, j) => (i === j ? { ...l, [attr]: c } : l)))}
+            aria-pressed={look[attr] === c}
+            disabled={busy}
+            onClick={() => {
+              if (look[attr] !== c) void run(() => dress({ ...look, [attr]: c }))
+            }}
           >
-            <span style={{ background: colors[c][1] }}>{looks[i][attr] === c && <Check />}</span>
+            <span style={{ background: colors[c][1] }}>{look[attr] === c && <Check />}</span>
             {colors[c][0]}
           </button>
         ))}
@@ -594,19 +607,30 @@ function LookPanel() {
   }
   return (
     <div className="flow">
-      <div className="row split">
-        {looks.map((_, j) => (
-          <button key={j} className={i === j ? 'primary' : 'soft'} onClick={() => select(j)}>
-            {members[j] && <img alt="" className="role-icon" src={avatar(members[j].id)} />}
-            {members[j]?.name || '另一半'}
+      <div className="planner-people" role="group" aria-label="查看角色装扮">
+        {members.map((member) => (
+          <button key={member.id} aria-pressed={owner === member.id} onClick={() => select(member.id)}>
+            <img alt="" className="role-icon" src={avatar(member.id)} />
+            <span>{member.name}</span>
+            {owner === member.id && <Check />}
           </button>
         ))}
       </div>
+      <small role="status">
+        {!mine
+          ? '只有对方可以更换自己的装扮。'
+          : !canPersonalize
+            ? '请连接新版双人服务后再换装。'
+            : busy
+              ? '正在保存装扮…'
+              : session
+                ? '点选配色后自动保存，对方也能看到你的新装扮。'
+                : '点选配色后自动保存在本机。'}
+      </small>
       <h3>头发</h3>
       {swatches('hair', ['brown', 'black', 'honey'])}
       <h3>衣服</h3>
       {swatches('outfit', ['rose', 'mint', 'sky', 'lilac', 'orange'])}
-      <small>配色自动保存在当前设备。关闭面板查看小屋中的角色。</small>
     </div>
   )
 }
