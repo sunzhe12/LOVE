@@ -1,18 +1,12 @@
 package app.heartnest.couple;
 
 import android.Manifest;
-import android.annotation.SuppressLint;
 import android.content.pm.PackageManager;
-import android.location.Address;
-import android.location.Geocoder;
 import android.location.Location;
-import android.location.LocationManager;
 import android.os.Build;
-import android.os.CancellationSignal;
 import android.os.Handler;
 import android.os.Looper;
 import androidx.core.content.ContextCompat;
-import androidx.core.location.LocationManagerCompat;
 import androidx.lifecycle.Lifecycle;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -21,29 +15,27 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
-import java.io.IOException;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Locale;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 @CapacitorPlugin(
     name = "HeartnestLocation",
-    permissions = @Permission(
-        alias = "position",
-        strings = {Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION}
-    )
+    permissions = {
+        @Permission(alias = "position",
+            strings = {Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION}),
+        @Permission(alias = "notice", strings = {Manifest.permission.POST_NOTIFICATIONS})
+    }
 )
 public class HeartnestLocationPlugin extends Plugin {
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final ExecutorService legacyGeocoder = Executors.newSingleThreadExecutor();
-    private final List<CancellationSignal> signals = new ArrayList<>();
+    private OneShotLocation reader;
     private PluginCall locating;
     private PluginCall resolving;
-    private Location best;
-    private final Runnable timeout = () -> finishFix("timeout");
-    private final Runnable addressTimeout = () -> finishAddress(resolving, "");
+    private PluginCall awaitingNotification;
+    private AutoGrant grant;
+
+    @Override
+    public void load() {
+        reader = new OneShotLocation(getContext());
+    }
 
     private boolean foreground() {
         return getActivity().getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.STARTED);
@@ -60,7 +52,7 @@ public class HeartnestLocationPlugin extends Plugin {
                 call.reject("请回到应用前台", "background");
                 return;
             }
-            if (locating != null) {
+            if (locating != null || awaitingNotification != null) {
                 call.reject("正在定位", "busy");
                 return;
             }
@@ -71,10 +63,10 @@ public class HeartnestLocationPlugin extends Plugin {
                 try {
                     requestPermissionForAlias("position", call, "afterPermission");
                 } catch (IllegalStateException ignored) {
-                    finishFix("background");
+                    finishFix(null, "background");
                 }
             } else {
-                finishFix("denied");
+                finishFix(null, "denied");
             }
         });
     }
@@ -83,69 +75,29 @@ public class HeartnestLocationPlugin extends Plugin {
     private void afterPermission(PluginCall call) {
         if (call != locating || call == null) return;
         if (!granted(Manifest.permission.ACCESS_COARSE_LOCATION)) {
-            finishFix("denied");
+            finishFix(null, "denied");
             return;
         }
         if (!foreground()) {
-            finishFix("background");
+            finishFix(null, "background");
             return;
         }
         try {
-            requestFix(call);
+            reader.read(fix -> finishFix(fix, "unavailable"));
         } catch (SecurityException ignored) {
-            finishFix("denied");
+            finishFix(null, "denied");
         } catch (RuntimeException ignored) {
-            finishFix("unavailable");
+            finishFix(null, "unavailable");
         }
     }
 
-    @SuppressLint("MissingPermission")
-    private void requestFix(PluginCall call) {
-        LocationManager manager = getContext().getSystemService(LocationManager.class);
-        if (manager == null || !LocationManagerCompat.isLocationEnabled(manager)) {
-            finishFix("unavailable");
-            return;
-        }
-        // Use one-shot platform providers, including on devices without Google Play Services.
-        main.postDelayed(timeout, 15_000);
-        for (String provider : manager.getProviders(true)) {
-            if (!LocationManager.NETWORK_PROVIDER.equals(provider)
-                && !(LocationManager.GPS_PROVIDER.equals(provider) && granted(Manifest.permission.ACCESS_FINE_LOCATION))
-                && !(Build.VERSION.SDK_INT >= 31 && LocationManager.FUSED_PROVIDER.equals(provider))) continue;
-            CancellationSignal signal = new CancellationSignal();
-            signals.add(signal);
-            try {
-                LocationManagerCompat.getCurrentLocation(manager, provider, signal, main::post,
-                    fix -> accept(call, signal, fix));
-            } catch (SecurityException | IllegalArgumentException ignored) {
-                signals.remove(signal);
-            }
-        }
-        if (signals.isEmpty()) finishFix("unavailable");
-    }
-
-    private void accept(PluginCall call, CancellationSignal signal, Location fix) {
-        if (call != locating) return;
-        signals.remove(signal);
-        if (fix != null && fix.hasAccuracy() && fix.getAccuracy() > 0
-            && Math.abs(System.currentTimeMillis() - fix.getTime()) <= 30_000
-            && (best == null || fix.getAccuracy() < best.getAccuracy())) {
-            best = fix;
-        }
-        if (signals.isEmpty() || (best != null && best.getAccuracy() <= 25)) finishFix("unavailable");
-    }
-
-    private void finishFix(String failure) {
+    private void finishFix(Location fix, String failure) {
         PluginCall call = locating;
         if (call == null) return;
         locating = null;
-        main.removeCallbacks(timeout);
-        for (CancellationSignal signal : signals) signal.cancel();
-        signals.clear();
-        Location fix = best;
-        best = null;
+        reader.cancelRead();
         if (!granted(Manifest.permission.ACCESS_COARSE_LOCATION)) failure = "denied";
-        if (fix == null || !foreground() || failure.equals("denied") || failure.equals("background")) {
+        if (fix == null || !foreground() || failure.equals("denied")) {
             call.reject("无法获取位置", failure);
             return;
         }
@@ -164,82 +116,95 @@ public class HeartnestLocationPlugin extends Plugin {
                 return;
             }
             resolving = call;
-            main.postDelayed(addressTimeout, 5_000);
-            try {
-                if (!Geocoder.isPresent()) {
-                    finishAddress(call, "");
-                    return;
-                }
-                Geocoder coder = new Geocoder(getContext(), Locale.getDefault());
-                if (Build.VERSION.SDK_INT >= 33) {
-                    coder.getFromLocation(latitude, longitude, 1, new Geocoder.GeocodeListener() {
-                        @Override
-                        public void onGeocode(List<Address> addresses) {
-                            main.post(() -> finishAddress(call, format(addresses)));
-                        }
+            reader.reverse(latitude, longitude, address -> finishAddress(foreground() ? address : ""));
+        });
+    }
 
-                        @Override
-                        public void onError(String errorMessage) {
-                            main.post(() -> finishAddress(call, ""));
-                        }
-                    });
+    private void finishAddress(String address) {
+        if (resolving == null) return;
+        reader.cancelAddress();
+        resolving.resolve(new JSObject().put("address", address));
+        resolving = null;
+    }
+
+    @PluginMethod
+    public void startAuto(PluginCall call) {
+        main.post(() -> {
+            if (!foreground() || !granted(Manifest.permission.ACCESS_COARSE_LOCATION)) {
+                call.reject("请在前台允许定位后开启", "denied");
+                return;
+            }
+            if (awaitingNotification != null || locating != null) {
+                call.reject("请稍后重试", "busy");
+                return;
+            }
+            try {
+                grant = new AutoGrant(call);
+                // Never include the bearer token in the permission request or service intent.
+                call.getData().remove("token");
+                awaitingNotification = call;
+                if (Build.VERSION.SDK_INT >= 33 && !granted(Manifest.permission.POST_NOTIFICATIONS)) {
+                    requestPermissionForAlias("notice", call, "afterNotice");
                 } else {
-                    legacyGeocoder.execute(() -> reverseLegacy(call, coder, latitude, longitude));
+                    afterNotice(call);
                 }
             } catch (RuntimeException ignored) {
-                finishAddress(call, "");
+                grant = null;
+                awaitingNotification = null;
+                call.reject("无法开启自动共享服务", "unavailable");
             }
         });
     }
 
-    @SuppressWarnings("deprecation")
-    private void reverseLegacy(PluginCall call, Geocoder coder, double latitude, double longitude) {
-        try {
-            String address = format(coder.getFromLocation(latitude, longitude, 1));
-            main.post(() -> finishAddress(call, address));
-        } catch (IOException | RuntimeException ignored) {
-            main.post(() -> finishAddress(call, ""));
+    @PermissionCallback
+    private void afterNotice(PluginCall call) {
+        if (call == null || call != awaitingNotification) return;
+        AutoGrant approved = grant;
+        grant = null;
+        awaitingNotification = null;
+        if (!foreground() || !granted(Manifest.permission.ACCESS_COARSE_LOCATION)) {
+            call.reject("请在前台允许定位后开启", "denied");
+            return;
         }
+        AutoShareService.start(getContext(), approved, call);
     }
 
-    private static String format(List<Address> addresses) {
-        if (addresses == null || addresses.isEmpty()) return "";
-        Address address = addresses.get(0);
-        StringBuilder result = new StringBuilder();
-        for (int i = 0; i <= address.getMaxAddressLineIndex(); i++) {
-            String line = address.getAddressLine(i);
-            if (line == null || line.trim().isEmpty()) continue;
-            if (result.length() > 0) result.append(", ");
-            result.append(line.trim());
-        }
-        if (result.length() == 0) {
-            String[] parts = {address.getAdminArea(), address.getLocality(), address.getSubLocality(),
-                address.getThoroughfare(), address.getSubThoroughfare()};
-            for (String part : parts) {
-                if (part == null || part.trim().isEmpty()) continue;
-                if (result.length() > 0) result.append(" ");
-                result.append(part.trim());
-            }
-        }
-        return result.toString();
+    @PluginMethod
+    public void stopAuto(PluginCall call) {
+        main.post(() -> {
+            String version = call.getString("version", "");
+            if (grant != null && grant.version.equals(version)) cancelApproval();
+            AutoShareService.stop(version);
+            call.resolve();
+        });
     }
 
-    private void finishAddress(PluginCall call, String address) {
-        if (call == null || call != resolving) return;
-        resolving = null;
-        main.removeCallbacks(addressTimeout);
-        call.resolve(new JSObject().put("address", foreground() ? address : ""));
+    @PluginMethod
+    public void autoStatus(PluginCall call) {
+        main.post(() -> {
+            String version = call.getString("version", "");
+            call.resolve(new JSObject()
+                .put("running", AutoShareService.running(version))
+                .put("stopped", AutoShareService.withdrawn(getContext(), version)));
+        });
+    }
+
+    private void cancelApproval() {
+        if (awaitingNotification != null) awaitingNotification.reject("已取消自动共享", "cancelled");
+        awaitingNotification = null;
+        grant = null;
     }
 
     @Override
     protected void handleOnStop() {
-        finishFix("background");
-        finishAddress(resolving, "");
+        finishFix(null, "background");
+        finishAddress("");
+        cancelApproval();
     }
 
     @Override
     protected void handleOnDestroy() {
         handleOnStop();
-        legacyGeocoder.shutdownNow();
+        reader.close();
     }
 }

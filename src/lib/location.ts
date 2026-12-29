@@ -3,7 +3,11 @@ import { Capacitor } from '@capacitor/core'
 import { locateDevice, deviceAddress } from './deviceLocation'
 export type Fix = { latitude: number; longitude: number; accuracy: number; capturedAt: number }
 export type Point = Omit<Fix, 'capturedAt'> & { address: string; updatedAt: number; expiresAt: number }
+export type ShareMode = 'manual' | 'auto'
 export type LocationSnapshot = {
+  mode: ShareMode
+  legacy: boolean
+  mineUpdatedAt: number
   serverNow: number
   serial: number
   revision: number

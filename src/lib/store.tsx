@@ -63,7 +63,6 @@ export type Screen = {
   returnToEcho?: boolean
   invite?: string
   souvenir?: Souvenir
-  mapFor?: 'mine' | 'other' | 'photo'
   venue?: Venue
   visit?: (next: Venue) => void
   id?: string

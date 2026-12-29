@@ -9,7 +9,14 @@ import { LocationShares } from './location.mjs'
 import { snapshot } from './snapshot.mjs'
 
 const point = { latitude: 31.2, longitude: 121.5, accuracy: 6.5, address: '虚构示例路 17 号' }
-const start = (version, duration = 15) => ({ action: 'start', version, duration, ...point })
+const start = (version, duration = 15, mode = 'manual') => ({
+  action: 'start',
+  version,
+  duration,
+  mode,
+  ...point,
+})
+const switchMode = ({ version, revision }, mode) => ({ action: 'mode', version, revision, mode })
 const update = (version, revision = 1) => ({
   action: 'update',
   version,
@@ -18,6 +25,7 @@ const update = (version, revision = 1) => ({
   address: '',
   latitude: 0,
 })
+const automatic = ({ version, revision }) => ({ ...update(version, revision), action: 'auto' })
 const stop = { action: 'stop' }
 const endpoint = 'sync?after=0&location=1'
 
@@ -92,7 +100,7 @@ test('位置仅在双方完成配对后、显式请求时可见，不经过记�
   assert.deepEqual(started.mine, {
     ...point,
     updatedAt: started.serverNow,
-    expiresAt: started.serverNow + 180_000,
+    expiresAt: started.activeUntil,
   })
   const incoming = await read(b)
   assert.deepEqual(incoming.other, started.mine)
@@ -177,6 +185,29 @@ test('停止优先于迟到的开始和刷新，过期请求不会复活位置�
   assert.deepEqual((await read(b)).other, again.mine)
 })
 
+test('带版本的停止只撤回对应授权，迟到的旧通知不能影响后续授权', async (t) => {
+  const { api, pair } = await serve(t)
+  const [a, b] = await pair()
+  const status = 'location?status=1'
+  const initial = await api(status, a)
+  const active = await api(status, a, start(initial.version, 60, 'auto'))
+  const stopCurrent = { ...stop, version: active.version }
+  await api(status, a, { ...stop, version: null }, 400)
+  await api(status, b, stopCurrent, 409)
+  await api(status, a, automatic(active))
+  const ended = await api(status, a, stopCurrent)
+  assert.equal(ended.mode, 'manual')
+  assert.equal(ended.legacy, false)
+  assert.equal(ended.mineUpdatedAt, 0)
+  assert.equal(ended.activeUntil, 0)
+  assert.equal(ended.mineRef, null)
+  assert.equal((await api('location', b)).other, null)
+  const restarted = await api('location', a, start(ended.version))
+  await api(status, a, stopCurrent, 409)
+  await api(status, a, automatic(active), 409)
+  assert.deepEqual((await api('location', b)).other, restarted.mine)
+})
+
 test('同一次共享的刷新必须使用本人的最新点位版本，拒绝迟到或缺少版本的提交', async (t) => {
   const { api, pair, read } = await serve(t)
   const [a, b] = await pair()
@@ -227,19 +258,147 @@ test('同一毫秒内读取、更新和撤回快照都有递增的全服务序�
   assert.equal(snapshots[6].other, null)
 })
 
-test('断网三分钟后隐藏旧定位，重新定位须在授权时段内，到点清除双方视图', (t) => {
+test('手动和自动模式仅本人可切换，保留最后位置、时间和截止，旧请求不能覆盖新状态', async (t) => {
+  const { api, pair } = await serve(t)
+  const [a, b] = await pair()
+  const initial = await api('location', a)
+  assert.equal(initial.mode, 'manual')
+  await api('location', a, switchMode(initial, 'auto'), 409)
+  const active = await api('location', a, start(initial.version, 480))
+  assert.equal(active.mode, 'manual')
+  const change = switchMode(active, 'auto')
+  await api('location', b, change, 409)
+  for (const patch of [{ mode: null }, { mode: 'on' }, { mode: undefined }, { duration: 60 }, { ...point }])
+    await api('location', a, { ...change, ...patch }, 400)
+  const auto = await api('location?status=1', a, change)
+  assert.equal(auto.mode, 'auto')
+  assert.equal(auto.version, active.version)
+  assert.equal(auto.revision, 2)
+  assert.equal(auto.mineRef, active.mineRef)
+  assert.equal(auto.activeUntil, active.activeUntil)
+  assert.equal(auto.mine, undefined)
+  const current = (await api('sync?after=0&location=status', a)).location
+  assert.equal(current.mode, 'auto')
+  assert.deepEqual((await api('location', a)).mine, active.mine)
+  const peer = await api('location', b)
+  assert.equal(peer.mode, 'manual')
+  assert.deepEqual(peer.other, active.mine)
+  assert.ok(!JSON.stringify(peer).includes(active.version))
+  await api('location', a, change, 409)
+  await api('location', a, update(active.version), 409)
+  const refresh = update(auto.version, auto.revision)
+  await api('location', a, { ...refresh, mode: 'manual' }, 400)
+  const changed = await api('location', a, refresh)
+  assert.equal(changed.mode, 'auto')
+  assert.equal(changed.mine.expiresAt, active.activeUntil)
+  assert.notEqual(changed.mineRef, auto.mineRef)
+  const manual = await api('location', a, switchMode(changed, 'manual'))
+  assert.equal(manual.mode, 'manual')
+  assert.equal(manual.revision, 4)
+  assert.deepEqual(manual.mine, changed.mine)
+  assert.equal(manual.activeUntil, active.activeUntil)
+  await api('location', a, update(changed.version, changed.revision), 409)
+  await api('location', a, stop)
+  await api('location', a, switchMode(manual, 'auto'), 409)
+  assert.equal((await api('location', b)).other, null)
+})
+
+test('自动请求只在本人授权自动模式时生效，状态读写不携带双方坐标或地址', async (t) => {
+  const { api, pair } = await serve(t)
+  const [a, b] = await pair()
+  const path = 'location?status=1'
+  const status = async (token, body) => {
+    const result = await api(path, token, body)
+    assert.doesNotMatch(JSON.stringify(result), /latitude|longitude|accuracy|address|虚构/)
+    assert.equal(result.mine, undefined)
+    assert.equal(result.other, undefined)
+    return result
+  }
+  const first = await status(a)
+  assert.equal(first.legacy, false)
+  assert.equal(first.mineUpdatedAt, 0)
+  await api(path, a, automatic(first), 409)
+  const manual = await status(a, start(first.version))
+  assert.equal(manual.legacy, false)
+  assert.equal(manual.mineUpdatedAt, manual.serverNow)
+  await api(path, a, automatic(manual), 409)
+  const peer = await status(b)
+  assert.equal(peer.mineUpdatedAt, 0)
+  await status(b, start(peer.version))
+  const enabled = await status(a, switchMode(manual, 'auto'))
+  assert.equal(enabled.mineUpdatedAt, manual.mineUpdatedAt)
+  await api(path, b, automatic(enabled), 409)
+  for (const patch of [{ mode: 'auto' }, { updatedAt: 123 }, { mineUpdatedAt: 456 }, { duration: 15 }])
+    await api(path, a, { ...automatic(enabled), ...patch }, 400)
+  const written = await status(a, automatic(enabled))
+  assert.equal(written.mode, 'auto')
+  assert.equal(written.revision, enabled.revision + 1)
+  assert.equal(written.mineUpdatedAt, written.serverNow)
+  assert.equal((await status(a)).mineUpdatedAt, written.serverNow)
+  assert.equal((await api('location', b)).other.latitude, 0)
+  await api(path, a, automatic(enabled), 409)
+  const disabled = await status(a, switchMode(written, 'manual'))
+  await api(path, a, automatic(written), 409)
+  await api(path, a, automatic(disabled), 409)
+  assert.equal((await status(a)).mineRef, written.mineRef)
+})
+
+test('无论是否自动更新，只有最新位置保留到授权截止，最后一次刷新也不能延长时限', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1_700_000_000_000 })
+  const locations = new LocationShares()
+  t.after(() => locations.close())
+  const a = { roomId: 'room', id: 'a' }
+  const b = { roomId: 'room', id: 'b' }
+  const manual = locations.write(a, start(locations.snapshot(a).version))
+  const auto = locations.write(b, start(locations.snapshot(b).version, 15, 'auto'))
+  assert.equal(auto.mode, 'auto')
+  t.mock.timers.tick(899_999)
+  assert.deepEqual(locations.snapshot(a).other, auto.mine)
+  assert.deepEqual(locations.snapshot(b).other, manual.mine)
+  const latest = locations.write(b, automatic(auto))
+  assert.equal(latest.mine.expiresAt, Date.now() + 1)
+  assert.deepEqual(locations.snapshot(a).other, latest.mine)
+  assert.equal(latest.mine.address, '')
+  t.mock.timers.tick(1)
+  for (const member of [a, b]) {
+    const expired = locations.snapshot(member)
+    assert.equal(expired.mine, null)
+    assert.equal(expired.other, null)
+    assert.equal(expired.otherExpiresAt, 0)
+    assert.equal(expired.activeUntil, 0)
+    assert.equal(expired.mode, 'manual')
+    assert.equal(expired.mineUpdatedAt, 0)
+  }
+  assert.throws(() => locations.write(a, update(manual.version)), { code: 'CONFLICT' })
+  assert.throws(() => locations.write(b, switchMode(latest, 'manual')), { code: 'CONFLICT' })
+  assert.throws(() => locations.write(b, automatic(latest)), { code: 'CONFLICT' })
+})
+
+test('旧版未指定模式时仍在三分钟后隐藏定位，不能在旧授权上直接开启自动模式', (t) => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1_700_000_000_000 })
   const locations = new LocationShares()
   t.after(() => locations.close())
   const a = { roomId: 'room', id: 'a' },
     b = { roomId: 'room', id: 'b' }
-  const active = locations.write(a, start(locations.snapshot(a).version))
+  const active = locations.write(a, {
+    action: 'start',
+    version: locations.snapshot(a).version,
+    duration: 15,
+    ...point,
+  })
+  assert.equal(active.mode, 'manual')
+  assert.equal(active.legacy, true)
+  assert.equal(locations.snapshot(b).legacy, false)
+  assert.throws(() => locations.write(a, automatic(active)), { code: 'CONFLICT' })
+  assert.throws(() => locations.write(a, switchMode(active, 'auto')), { code: 'CONFLICT' })
   const refresh = update(active.version)
   t.mock.timers.tick(179_999)
   assert.deepEqual(locations.snapshot(b).other, active.mine)
   t.mock.timers.tick(1)
   assert.equal(locations.snapshot(b).other, null)
   assert.equal(locations.snapshot(a).mine, null)
+  assert.equal(locations.snapshot(a).mineUpdatedAt, 0)
+  assert.equal(locations.snapshot(a).legacy, true)
   assert.equal(locations.snapshot(a).revision, active.revision)
   assert.equal(locations.snapshot(a).activeUntil, active.activeUntil)
   t.mock.timers.tick(719_000)
@@ -273,6 +432,9 @@ test('位置接口拒绝越界坐标、伪造时间或身份、非法时长、�
     { accuracy: null },
     { duration: 0 },
     { duration: '60' },
+    { mode: false },
+    { mode: null },
+    { mode: 'automatic' },
     { address: null },
     { address: '空\n白' },
     { address: 'x'.repeat(301) },

@@ -51,11 +51,11 @@ node --test server/*.test.mjs
 | POST /api/invite | 需 | `{}` | `{invite,expiresAt}`，重新生成会立即作废旧码 |
 | POST /api/profile | 需 | `{name,gender?}` | `{id,name,gender}`，只改本人资料，昵称最长 32 |
 | GET /api/sync?after=0 | 需 | after 为非负整数，默认 0 | `{members:[{id,name,gender?}],records,cursor,hasMore,routines:true,personalization:true,memoryWall:true,decor:true,photoPlaces:boolean}`，仅本人条目含 gender |
-| GET /api/sync?after=0&location=status | 需 | V0.2.7 请求共享状态 | 已配对时附加 `location` 元数据，不包含临时共享坐标，不改变记录游标 |
-| GET /api/location | 需 | 已配对，主动打开面板或刷新 | 双方的最新有效位置及共享状态 |
+| GET /api/sync?after=0&location=status | 需 | 请求共享状态 | 已配对时附加 `location` 元数据，不包含临时共享坐标，不改变记录游标 |
+| GET /api/location | 需 | 已配对 | 双方的最新有效位置及共享状态，附加 `?status=1` 仅返回状态 |
 | GET /api/sync?after=0&location=1 | 需 | 兼容 V0.2.6 客户端 | 已配对时附加完整位置快照 |
 | POST /api/address | 需 | 已配对，`{latitude,longitude,version}` | `{address}`，查找失败返回空字符串 |
-| POST /api/location | 需 | 已配对，操作为 `start`、`update` 或 `stop` | 本人操作完成后的最新位置快照，附加 `?status=1` 仅返回状态 |
+| POST /api/location | 需 | 已配对，操作为 `start`、`mode`、`update`、`auto` 或 `stop` | 本人操作完成后的最新位置快照，附加 `?status=1` 仅返回状态 |
 | POST /api/record | 需 | `{id,kind,data}` 或 `{id,kind,deleted:true}`，可选条件见下文 | 一条包含服务端版本信息的记录 |
 | POST /api/ai | 需 | `{task,text}`，task 取 summary、post、caption、plan 之一，文字最长 4,000 | `{text}` |
 | POST /api/leave | 需 | `{}` | `{ok:true}`，解散空间并删除服务端双方成员和记录 |
@@ -88,28 +88,32 @@ node --test server/*.test.mjs
 - `decor: true` 支持每人一个摆件，`item` 可选 `bunny`、`cactus`、`star`、`balloons` 或 `none`，`color` 可选 `peach`、`mint`、`lemon` 或 `lilac`。服务端只收选项，不收模型、脚本或空间坐标。心情表情由当日最新的本人心情记录派生，不新增行为跟踪。
 - 以上两项沿用原表结构。两台设备请一起升级。详情参见[小屋与足迹](../docs/小屋与足迹.md)。
 
-### V0.2.7 按需共享位置
+### V0.2.8 限时共享位置
 
-双方分别决定是否开启。首次确认时定位一次。有本次授权的页面只在本人打开位置面板或点击「刷新并同步」时再次定位。另一方可以只查看，每次手动刷新都无法唤起对方设备。无定时或后台定位。
+双方分别决定是否开启、共享多久和使用哪种模式。手动模式保留最后一次成功上传的位置。开启自动模式后，本人的客户端尝试每两分钟更新一次，仍可主动刷新。另一方可以只查看，不能唤起对方设备或修改其模式。断网、定位失败或系统暂停应用时，地图上的点可能已经过时，请核对更新时间。
 
-- 普通 `sync` 默认不返回临时共享信息。新客户端用 `location=status` 检查状态，读取 `GET /api/location` 才拉取完整快照。旧客户端使用的 `location=1` 仍可请求完整快照。请同时升级两端。新客户端连接旧服务时，缺少共享状态支持就会禁用此功能。
-- 状态字段为 `{serverNow,serial,version,revision,activeUntil,mineRef,otherRef,otherExpiresAt,geocoder}`。时间均为 Unix 毫秒。只有本人能看到自己的授权截止时间 `activeUntil` 和操作版本 `version`。关闭时截止时间为 0。`geocoder` 表示服务器是否已配置地址解析。
-- `mineRef`、`otherRef` 是每次成功发布时生成的随机点位标识，失效时为 `null`。点位变化时客户端清除旧地图，待用户主动刷新。若状态通知先于地图请求返回，只有标识仍一致的点位才可显示。`otherExpiresAt` 是对方最新点位的截止时间，无有效位置时为 0。状态通知不含坐标、精度和地址。用户另行保存在照片上的地点按照片记录同步。
-- 客户端先比较 `serverNow`，同毫秒再按服务进程内递增的 `serial` 接受更新的快照。`revision` 为本人的位置更新序号，开启为 1，成功刷新加 1，点位过期保留，停止或到达时长上限归零。拒绝旧序号可以避免乱序覆盖。
+- 普通 `sync` 默认不返回临时共享信息。`sync?location=status` 附加状态，`GET /api/location?status=1` 可单独读取状态，均不返回临时共享坐标、精度和地址。`GET /api/location` 返回完整快照。旧客户端的 `sync?location=1` 仍可请求完整快照。请同时升级两端与服务。
+- 状态字段为 `{serverNow,serial,version,revision,mode,legacy,mineUpdatedAt,activeUntil,mineRef,otherRef,otherExpiresAt,geocoder}`。时间均为 Unix 毫秒。`mode` 是本人的 `manual` 或 `auto`，未开启时为 `manual`。`legacy` 仅在本人仍有旧版授权时为真。`mineUpdatedAt` 是本人最新点位的接收时间，无有效位置时为 0。`activeUntil` 是本人授权的截止时间，关闭时为 0。`geocoder` 表示服务器是否已配置地址解析。
+- `mineRef`、`otherRef` 是每次成功发布时生成的随机点位标识，失效时为 `null`。若状态通知先于地图请求返回，只有标识仍一致的点位才可显示。`otherExpiresAt` 是对方最新点位的截止时间，无有效位置时为 0。用户另行保存在照片上的地点按照片记录同步。
+- 客户端先比较 `serverNow`，同毫秒再按服务进程内递增的 `serial` 接受更新的快照。每人仅能读取自己的授权版本 `version` 和操作序号 `revision`。序号开启时为 1，每次成功切换模式或更新位置加 1，停止或到期归零。拒绝旧序号可避免迟到的更新覆盖新操作。
 - 完整快照额外包含 `mine` 和 `other`，分别为本人及伴侣的最新有效位置。未开启、暂时没有新定位或已过期时为 `null`。有效位置由 `{latitude,longitude,accuracy,address,updatedAt,expiresAt}` 组成。坐标使用十进制度，纬度在 ±90°、经度在 ±180° 内。精度为 0 到 100,000 之间的米数。地址最长 300 个字符，不含控制字符，无法解析时传空串。
 - 位置请求体上限 4 KiB。服务端使用令牌确定身份，不接受客户端指定成员、空间、其他成员的操作版本或时间。
 
 | 操作 | POST /api/location 请求体 | 行为 |
 | --- | --- | --- |
-| 开始 | `{action:"start",version,duration,latitude,longitude,accuracy,address}` | 使用当前本人版本，时长可选 15、60 或 480 分钟。成功后更换版本 |
-| 刷新 | `{action:"update",version,revision,latitude,longitude,accuracy,address}` | 仅在共享期间用开始时返回的版本和当前序号更新本人位置。更新不会延长原定时长 |
-| 停止 | `{action:"stop"}` | 无须版本，立即清除本人的位置并更换版本。重复停止也会阻止已发出但尚未到达的开始请求 |
+| 开始 | `{action:"start",version,duration,mode,latitude,longitude,accuracy,address}` | 使用当前本人版本，时长可选 15、60 或 480 分钟。成功后更换版本 |
+| 切换模式 | `{action:"mode",version,revision,mode}` | 仅切换本人的有效授权，保持版本、最后点位、更新时间和截止时间 |
+| 主动刷新 | `{action:"update",version,revision,latitude,longitude,accuracy,address}` | 两种模式均可刷新，不改变模式或延长时限 |
+| 自动更新 | `{action:"auto",version,revision,latitude,longitude,accuracy,address}` | 仅接受有效自动授权的更新，同样检查版本、序号和时限。客户端负责两分钟的更新间隔 |
+| 停止 | `{action:"stop",version?}` | 立即清除本人点位并更换版本。可选版本必须匹配，避免旧通知误停新授权。省略版本时也会让未到达的开启请求失效 |
 
-服务端以收到位置时的时间为 `updatedAt`，`expiresAt` 取三分钟后与共享截止时间中较早的一项。一次定位过期后，在剩余授权时段内可以重新获取和上传。客户端断网也要按截止时间隐藏旧点位。断网时本机停止上传，服务器收到停止请求后才会撤回已共享的位置。撤回及联网后的重试均用 `POST /api/location?status=1`，避免在重试时读取另一方的坐标。未配对写入返回 `403 NOT_PAIRED`，版本已变或共享结束后的旧刷新返回 `409 CONFLICT`。客户端应重新同步，不能拿新版本自动重开。
+服务端以收到位置时的时间为 `updatedAt`。两种模式都将 `expiresAt` 设为授权截止时间。旧版客户端发起共享时省略 `mode`，该次授权仍仅保留每个点位最多三分钟。旧版授权需要停止并重新开启才能切换模式。
+
+客户端断网也要按截止时间隐藏旧点位。断网时本机停止上传，服务器收到停止请求后才会撤回已共享的位置。若未送达，对方仍可能看到最后位置直至授权到期。自动更新与撤回可用 `POST /api/location?status=1`，避免读取另一方的坐标。未配对写入返回 `403 NOT_PAIRED`，授权结束、版本失效、操作序号过时或自动更新时模式不符返回 `409 CONFLICT`。客户端应重新同步，不能拿新版本自动重开。
 
 临时共享位置仅由同一个服务进程在内存中保留最新点位，定时清除，读取时也检查过期。临时点位不会进入 `records`、SQLite 或数据库备份。解散空间、进程退出或重启均会移除共享状态。两台手机须使用同一服务进程。使用 HTTPS，并关闭代理、监控工具对敏感请求体及响应的记录。收到位置的人可能已复制或截图，停止共享无法收回这些副本。
 
-**街道地图**　在位置面板点击「查看街道地图」才向 OpenStreetMap 请求地图图片。图片请求会透露所浏览区域和网络地址。查看地图无须开启腾讯地址解析，也不会触发设备定位。
+**街道地图**　显示双人地图时，客户端向 OpenStreetMap 请求地图图片。图片请求会透露所浏览区域和网络地址。地图无需腾讯地址解析，拖动和缩放不会触发设备定位。
 
 **可选地址服务**　临时共享时，应用只在本人另行勾选、定位精度在 100 米内且系统未返回地址时调用 `POST /api/address`。照片打卡可由用户单独请求地名，调用同一接口，无需开启位置共享。请求体最多 1 KiB，每位成员每分钟最多 12 次。开始共享前也可为本次定位解析街道。必须提供本人最新共享版本。无地图配置返回 `503 NO_GEOCODER`，过时版本返回 `409 CONFLICT`。服务只将经纬度和必要的接口参数发给腾讯位置服务，按 GPS 坐标查询，不转发登录凭据或双人身份。禁止记录出站完整 URL，其中含密钥与坐标。地图方的数据处理规则由其自行制定。局域网试用服务禁用位置快照、发布与地址查询。
 
@@ -174,7 +178,7 @@ node --test server/*.test.mjs
 - 16 位随机邀请码的有效期为 24 小时，只能使用一次。请私下交给伴侣。对方成功加入后能看到空间已有的全部共享内容，个人封面和性别仅本人可见。成员令牌为 32 个随机字节，服务端只保存令牌和邀请码的摘要。令牌长期有效，解散后双方失效。无账号找回、多设备登录或设备级撤销功能。
 - **任意一方解散会删除整个服务端空间。** 对方设备的离线副本、备份或此前已复制的内容，服务端无法远程抹除。数据库含明文共享内容，未做端到端加密。请保护宿主机、数据库、日志和备份。
 - 默认允许访问者创建空间，持有效成员令牌即可请求写作，包括尚未配对的创建者。不要把此配置直接用作开放注册的公网服务。个人部署建议使用私有网络或外层访问控制，并设置模型服务商费用上限。
-- 进程每分钟按直接连接 IP 限制 API 总量 600 次、创建 12 次、加入 20 次。每成员每分钟可写 150 条记录、请求 5 次写作、开始或刷新位置合计 30 次、调用其他每个写接口 12 次。停止位置共享只受 IP 总量限制。反向代理会让用户共享连接 IP，公网部署需要单独设计可信代理与网关限流。
+- 进程每分钟按直接连接 IP 限制 API 总量 600 次、创建 12 次、加入 20 次。每成员每分钟可写 150 条记录、请求 5 次写作、开启位置共享与切换模式及更新位置合计 30 次、调用其他每个写接口 12 次。停止位置共享只受 IP 总量限制。反向代理会让用户共享连接 IP，公网部署需要单独设计可信代理与网关限流。
 - 写入采用单进程 SQLite 事务，图片随同步页传输。面向更大规模使用，需要独立对象存储、图像解码和像素上限检查、可恢复账号、备份恢复演练以及独立安全评估。
 
 ## 方案调研与代码来源

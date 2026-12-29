@@ -7,7 +7,16 @@ type Fix = {
   capturedAt: number
 }
 
-const location = registerPlugin<{
+export const location = registerPlugin<{
+  startAuto(options: {
+    base: string
+    token: string
+    version: string
+    remainingMs: number
+    address: boolean
+  }): Promise<void>
+  stopAuto(options: { version: string }): Promise<void>
+  autoStatus(options: { version: string }): Promise<{ running: boolean; stopped: boolean }>
   locate(options: { interactive: boolean }): Promise<Fix>
   reverse(options: { latitude: number; longitude: number }): Promise<{ address: string }>
 }>('HeartnestLocation')

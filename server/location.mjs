@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { ApiError, check, keys, string } from './validation.mjs'
 
-const maxAge = 3 * 60_000
+// An old client did not ask for permission to keep a point until the
+// sharing deadline, so its entire session retains the shorter lifetime.
+const legacyMaxAge = 3 * 60_000
 const fields = ['action', 'version', 'latitude', 'longitude', 'accuracy', 'address']
 
 export function checkCoordinates({ latitude, longitude }) {
@@ -9,11 +11,11 @@ export function checkCoordinates({ latitude, longitude }) {
   check(Number.isFinite(longitude) && Math.abs(longitude) <= 180, '经度无效')
 }
 
-// The permission window outlives a stale fix. Neither timers nor clients can
-// extend it by refreshing a point. There is no list of past coordinates.
+// Only a new start can extend the deadline. No history of coordinates.
 class Share {
   version = randomUUID()
   revision = 0
+  mode = null
   activeUntil = 0
   point = null
   ref = null
@@ -23,6 +25,7 @@ class Share {
     clearTimeout(this.timer)
     this.version = randomUUID()
     this.revision = 0
+    this.mode = null
     this.activeUntil = 0
     this.point = null
     this.ref = null
@@ -49,28 +52,47 @@ class Share {
     ).unref()
   }
 
+  checkVersion(version) {
+    check(typeof version === 'string' && version.length === 36, '请提供位置版本')
+    if (version !== this.version) throw new ApiError(409, 'CONFLICT', '共享已变化，请刷新后再操作')
+  }
+
   write(body, now) {
     if (body.action === 'stop') {
-      keys(body, ['action'])
-      // Invalidate even a start that has not arrived yet.
+      keys(body, ['action', 'version'])
+      // A late notification from an old grant must not stop a new one.
+      if (body.version !== undefined) this.checkVersion(body.version)
       this.stop()
       return
     }
     const start = body.action === 'start'
-    check(start || body.action === 'update', '未知位置操作')
-    keys(body, [...fields, start ? 'duration' : 'revision'])
+    const switching = body.action === 'mode'
+    const automatic = body.action === 'auto'
+    check(start || switching || automatic || body.action === 'update', '未知位置操作')
+    if (switching) keys(body, ['action', 'version', 'revision', 'mode'])
+    else keys(body, start ? [...fields, 'duration', 'mode'] : [...fields, 'revision'])
+    if (switching || (start && body.mode !== undefined))
+      check(body.mode === 'manual' || body.mode === 'auto', '请选择有效的共享模式')
     if (start) check([15, 60, 480].includes(body.duration), '请选择有效的共享时长')
-    check(typeof body.version === 'string' && body.version.length === 36, '请提供位置版本')
+    this.checkVersion(body.version)
+    // An in-flight update must not overwrite a newer fix or mode change.
+    if (!start && (!this.activeUntil || body.revision !== this.revision))
+      throw new ApiError(409, 'CONFLICT', '共享已变化，请刷新后再操作')
+    if (automatic && this.mode !== 'auto') throw new ApiError(409, 'CONFLICT', '未开启自动更新')
+    if (switching) {
+      if (!this.mode) throw new ApiError(409, 'CONFLICT', '请先停止旧版共享，再重新开启')
+      this.mode = body.mode
+      this.revision++
+      return
+    }
     checkCoordinates(body)
     const { latitude, longitude, accuracy } = body
     check(Number.isFinite(accuracy) && accuracy >= 0 && accuracy <= 100_000, '定位精度无效')
     const address = string(body.address, 300, true)
     check(!/[\x00-\x1f\x7f]/.test(body.address), '地址不能包含控制字符')
-    // A delayed upload from the same session must not overwrite a newer fix.
-    if (body.version !== this.version || (!start && (!this.activeUntil || body.revision !== this.revision)))
-      throw new ApiError(409, 'CONFLICT', '共享已变化，请刷新后再操作')
     if (start) {
       this.version = randomUUID()
+      this.mode = body.mode ?? null
       this.activeUntil = now + body.duration * 60_000
     }
     this.revision = start ? 1 : this.revision + 1
@@ -83,7 +105,7 @@ class Share {
       accuracy,
       address,
       updatedAt: now,
-      expiresAt: Math.min(now + maxAge, this.activeUntil),
+      expiresAt: this.mode ? this.activeUntil : Math.min(now + legacyMaxAge, this.activeUntil),
     }
     this.schedule()
   }
@@ -130,6 +152,9 @@ export class LocationShares {
       serial: ++this.#serial,
       version: mine.version,
       revision: mine.revision,
+      mode: mine.mode ?? 'manual',
+      legacy: !!mine.activeUntil && mine.mode === null,
+      mineUpdatedAt: mine.point?.updatedAt ?? 0,
       activeUntil: mine.activeUntil,
       mineRef: mine.ref,
       otherRef: other?.ref ?? null,

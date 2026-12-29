@@ -9,6 +9,7 @@ const flows = [
   'daily',
   'personal',
   'location',
+  'native-location',
   'photoplace',
   'album',
   'footprints',

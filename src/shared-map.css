@@ -1,0 +1,131 @@
+.shared-map,
+.shared-map .shared-map-surface {
+  width: 100%;
+  height: 100%;
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  background: #e9efeb;
+}
+.shared-map .leaflet-tile-pane img {
+  max-width: none;
+  object-fit: fill;
+}
+.shared-pin {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+}
+.shared-pin::before,
+.shared-pin::after {
+  content: '';
+  position: absolute;
+  background: currentColor;
+}
+.shared-pin::before {
+  bottom: 0;
+  left: -1.5px;
+  width: 3px;
+  height: var(--length);
+  transform-origin: center bottom;
+  transform: rotate(var(--angle));
+  box-shadow: 0 0 0 1.5px white;
+}
+.shared-pin::after {
+  top: -6px;
+  left: -6px;
+  width: 12px;
+  height: 12px;
+  box-sizing: border-box;
+  border: 2px solid white;
+  border-radius: 50%;
+  box-shadow: 0 1px 4px #102f2836;
+}
+.shared-pin button {
+  position: absolute;
+  bottom: 16px;
+  left: calc(var(--offset) - 22px);
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: currentColor;
+  padding: 2.5px;
+  pointer-events: auto;
+  box-shadow:
+    0 0 0 2px white,
+    0 3px 9px #142c2952;
+}
+.shared-pin button[aria-pressed='true'] {
+  transform: scale(1.12);
+  box-shadow:
+    0 0 0 2px white,
+    0 0 0 4px currentColor,
+    0 5px 12px #142c2942;
+}
+.shared-pin img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  border: 2px solid white;
+}
+.shared-map-controls {
+  position: absolute;
+  top: 12px;
+  right: 10px;
+  display: grid;
+  gap: 9px;
+  color: #17362f;
+}
+.shared-map-controls > *,
+.shared-map-retry,
+.shared-map-polar {
+  background: #fffffff5;
+  border-radius: 16px;
+  box-shadow:
+    0 1px 4px #12312512,
+    0 4px 15px #14393318;
+}
+.shared-map-controls button {
+  width: 44px;
+  height: 44px;
+  display: flex;
+  border-radius: 16px;
+}
+.shared-map-controls > div::after {
+  content: '';
+  display: block;
+  position: absolute;
+  top: 44px;
+  height: 1px;
+  left: 10px;
+  right: 10px;
+  background: #15211e1f;
+}
+.shared-map-credit {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  padding: 4px 9px;
+  background: #fffffff2;
+  color: #345e53;
+  font-size: 11px;
+  border-radius: 9px 0 0;
+}
+.shared-map-retry,
+.shared-map-polar {
+  position: absolute;
+  bottom: 30px;
+  left: 10px;
+  max-width: calc(100% - 72px);
+  min-height: 44px;
+  font-size: 12px;
+  padding: 8px 12px;
+  color: #853629;
+}
+.shared-map-retry svg {
+  width: 15px;
+}
+.shared-map-retry + .shared-map-polar {
+  bottom: 80px;
+}

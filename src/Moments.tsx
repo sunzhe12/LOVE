@@ -288,7 +288,7 @@ export function PhotoDetail({ id }: { id?: string }) {
         </small>
         <p>{data.text}</p>
       </div>
-      {data.place && <PlaceMap point={data.place} label={data.place.name} photoId={item.id} />}
+      {data.place && <PlaceMap label={data.place.name} photoId={item.id} />}
       <PhotoLife photo={item} />
       <button className="primary" onClick={() => navigate('room', id)}>
         <House />去{place === 'home' ? '小屋' : venues[place]}看「

@@ -25,7 +25,11 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>在你主动为照片添加当前位置，或开启位置共享并打开面板、刷新时，获取位置和附近地址。配对后，打卡地点和共享位置对另一半可见。</string>
+	<string>用于照片打卡和向另一半共享位置。仅当你选择自动更新时，恋屿才会在本次共享期间继续在后台定位，约每两分钟更新一次。你可以随时停止。</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>location</string>
+	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>用相机为情侣相册拍照。</string>
 	<key>NSPhotoLibraryUsageDescription</key>

@@ -56,7 +56,7 @@ export async function pair(p, name, invite) {
     await tap(panel, '加入空间')
     await panel.getByLabel('邀请码').fill(invite)
   }
-  await panel.locator('summary').tap()
+  if (!(await panel.getByLabel('服务地址').isVisible())) await panel.locator('summary').tap()
   await panel.getByLabel('服务地址').fill(new URL(p.url()).origin)
   await panel.getByLabel('我的昵称').fill(name)
   await tap(panel, invite ? '确认加入' : '生成邀请码')

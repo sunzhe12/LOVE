@@ -193,7 +193,7 @@ export function Album() {
               <button
                 className="soft"
                 aria-label={'查看地图 · ' + title}
-                onClick={() => open('map', { id, mapFor: 'photo' })}
+                onClick={() => open('map', { id })}
               >
                 地图
                 <SquareArrowOutUpRight />

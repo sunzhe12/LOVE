@@ -165,14 +165,14 @@ export function makeServer({
         const member = store.authenticate(req.headers.authorization)
         if (trialKey) throw new ApiError(403, 'TRIAL_DISABLED', '局域网体验模式不支持共享位置')
         if (!store.isPaired(member)) throw new ApiError(403, 'NOT_PAIRED', '请先完成双人配对')
-        return respond(res, 200, locations.snapshot(member))
+        return respond(res, 200, locations.snapshot(member, url.searchParams.get('status') === '1'))
       }
       if (action === 'sync') {
         const member = store.authenticate(req.headers.authorization)
         const result = store.sync(member, url.searchParams.get('after') ?? '0')
         if (trialKey) result.photoPlaces = false
         const mode = url.searchParams.get('location')
-        // Older clients explicitly ask for full points. V0.2.7 only polls for status.
+        // Older clients explicitly ask for full points. New clients poll for status.
         if (!trialKey && result.members.length === 2 && (mode === '1' || mode === 'status'))
           result.location = locations.snapshot(member, mode === 'status')
         return respond(res, 200, result)

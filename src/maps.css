@@ -13,10 +13,6 @@
   line-height: 1.35;
   font-size: 15px;
 }
-.geo-position .street-link {
-  background: #ffffffa8;
-  margin: 6px 0 0;
-}
 .street-symbol {
   background: #dbece2;
   border-radius: 11px;
@@ -31,8 +27,7 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.street-link small,
-.geo-position .street-link small {
+.street-link small {
   display: block;
   font-size: 11px;
   color: #547066;
