@@ -9,7 +9,7 @@ import {
   LayoutDashboard,
   Search,
   Shirt,
-  Sprout,
+  ChevronDown,
   Copy,
   Heart,
   ImagePlus,
@@ -30,7 +30,8 @@ import { Avatar, Delete, Empty, Head } from './Home'
 import { DailyCaption } from './Routines'
 import { atHome, type Daily } from './lib/routines'
 import { PhotoLife, Mini } from './Life'
-import { gifts, objects, actionKeys } from './lib/life'
+import { gifts } from './lib/life'
+import { souvenirs, souvenirFor, venues, venueFor, type Venue } from './lib/memory'
 const Scene = lazy(() => import('./room/RoomScene'))
 
 const questions = [
@@ -259,7 +260,11 @@ export function Chat() {
 }
 
 export function Album() {
-  const { photos, open, today } = useApp()
+  const { photos, open, today, roomId } = useApp()
+  const target = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (roomId) target.current?.scrollIntoView({ block: 'center' })
+  }, [roomId])
   const [filter, setFilter] = useState('')
   const [mosaic, setMosaic] = useState(() => localStorage.getItem('album-view') !== 'grid')
   function toggleView() {
@@ -273,8 +278,8 @@ export function Album() {
     const { date, text, label, action } = photo.data
     if (
       query &&
-      ![text, label, date, relative(date, today), actions[action]].some((value) =>
-        value.toLowerCase().includes(query),
+      ![text, label, date, relative(date, today), actions[action], souvenirs[souvenirFor(photo.data)]].some(
+        (value) => value.toLowerCase().includes(query),
       )
     )
       continue
@@ -301,7 +306,7 @@ export function Album() {
         <input
           type="search"
           aria-label="搜索相册"
-          placeholder="搜索照片、日期或场景"
+          placeholder="搜索照片、日期或纪念物"
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
         />
@@ -319,7 +324,12 @@ export function Album() {
           <h3>{group.replace('-', ' 年 ')} 月</h3>
           <div className="grid">
             {items.map((row) => (
-              <button key={row.id} onClick={() => open('detail', { id: row.id })}>
+              <button
+                key={row.id}
+                ref={row.id === roomId ? target : undefined}
+                className={row.id === roomId ? 'located' : undefined}
+                onClick={() => open('detail', { id: row.id })}
+              >
                 <img loading="lazy" src={row.data.image} alt={row.data.text || row.data.date} />
                 <b>{row.data.text || row.data.label}</b>
                 <small>{relative(row.data.date, today)}</small>
@@ -341,10 +351,12 @@ export function Album() {
   )
 }
 export function PhotoDetail({ id }: { id?: string }) {
-  const { photos, me, navigate, open, pop, remove } = useApp()
+  const { photos, me, navigate, open, pop, remove, life } = useApp()
   const item = photos.find((p) => p.id === id)
   if (!item) return <Empty>照片已删除</Empty>
   const { data } = item
+  const place = venueFor(souvenirFor(data))
+  const response = life.echoes.get(item.id)
   const editable = item.memberId === me.id
   return (
     <div className="flow">
@@ -357,8 +369,8 @@ export function PhotoDetail({ id }: { id?: string }) {
       </div>
       <PhotoLife photo={item} />
       <button className="primary" onClick={() => navigate('room', id)}>
-        <House />
-        去小屋看「{actions[data.action]}」
+        <House />去{place === 'home' ? '小屋' : venues[place]}看「
+        {response ? gifts[response.data.gift] : actions[data.action]}」
       </button>
       <button
         className="soft"
@@ -418,23 +430,25 @@ function RoomClock({ now, night, toggle }: { now: Date; night: boolean; toggle: 
   )
 }
 export function Room() {
-  const { photos, roomId, lesson, open, navigate, life, me, other, looks, members, rows, notify } = useApp()
+  const { photos, roomId, open, life, me, other, looks, members, rows, notify } = useApp()
   const now = useRoomTime()
-  const [living, setLiving] = useState(!roomId && !lesson)
+  const [living, setLiving] = useState(!roomId)
   const [focus, setFocus] = useState<0 | 1>()
   const [trialPair, stagePair] = useState<Daily>()
   const [catCall, callCat] = useState(0)
   const viewport = useRef<HTMLDivElement>(null)
-  const [choice, choose] = useState(roomId)
-  const preview = lesson && life.active(lesson) ? lesson : undefined
-  const photo = preview ? undefined : life.images.get(choice) || life.latest
+  const [requested, setRequested] = useState<Venue>()
+  const selectedPhoto = life.images.get(roomId) || life.latest
+  const photo =
+    !living && requested ? photos.find((p) => venueFor(souvenirFor(p.data)) === requested) : selectedPhoto
+  const place = living ? 'home' : (requested ?? venueFor(photo && souvenirFor(photo.data)))
   const [custom, setCustom] = useState<Action>()
   const [replay, setReplay] = useState(0)
   const [night, setNight] = useState(() => sessionStorage.getItem('room-light') === 'night')
   const controls = useRef<HTMLDivElement>(null)
   function showControls() {
     // On short phones the photo and response cards alone can fill the viewport.
-    const target = controls.current?.querySelector<HTMLElement>('.actions, .end-preview')
+    const target = controls.current?.querySelector<HTMLElement>('.actions')
     target?.focus({ preventScroll: true })
     target?.scrollIntoView({
       block: 'center',
@@ -448,7 +462,7 @@ export function Room() {
     if (night) meta?.setAttribute('content', '#1b1b1e')
     return () => meta?.setAttribute('content', dayColor)
   }, [night])
-  const daily = living && !preview ? (trialPair ?? atHome(rows, members, now)) : undefined
+  const daily = living ? (trialPair ?? atHome(rows, members, now)) : undefined
   const sceneKey = daily ? daily.join('-') : 'memory'
   useEffect(() => {
     if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
@@ -456,12 +470,17 @@ export function Room() {
         duration: 350,
         easing: 'ease-out',
       })
-  }, [sceneKey])
+  }, [sceneKey, place])
   function switchScene(next: boolean) {
     setLiving(next)
     setFocus(undefined)
     stagePair(undefined)
     setCustom(undefined)
+  }
+  function visit(next: Venue) {
+    setRequested(next === 'home' ? undefined : next)
+    switchScene(next === 'home')
+    returnToRoom()
   }
   function schedule() {
     open('routine', {
@@ -478,24 +497,16 @@ export function Room() {
     callCat((n) => n + 1)
     notify('小猫听见了')
   }
-  const action = preview || custom || photo?.data.action || 'hug'
+  const action = custom || photo?.data.action || (place === 'home' ? 'hug' : 'walk')
   const echo = photo && life.echoes.get(photo.id)
   const linked = life.companion(echo)
-  const gift = custom ? undefined : echo?.data.gift || (preview || photo ? life.active(action) : undefined)
+  const gift = custom ? undefined : echo?.data.gift
   const playingAction = daily || gift ? undefined : action
-  const learned = !!gift && !echo
-  const from = echo ? echo.memberId : members.find((m) => m.id !== photo?.memberId)?.id
-  const pending =
-    life.pending ||
-    actionKeys.find((a) => !life.memberVote(me.id, a) && life.memberVote(other.id, a)?.state === 'yes')
+  const from = echo?.memberId
   const giftObject = { tea: '一杯茶', flower: '一朵花', star: '一颗星星' }
-  const caption = preview
-    ? '「' + actions[action] + '」场景预演'
-    : gift && learned
-      ? '习惯动画 · ' + gifts[gift]
-      : gift && echo
-        ? (from === me.id ? '我送出了' : other.name + '送来') + giftObject[gift]
-        : '一起' + actions[action]
+  const caption = gift
+    ? (from === me.id ? '我送出了' : other.name + '送来') + giftObject[gift]
+    : '一起' + actions[action]
   function replayScene() {
     setReplay((x) => x + 1)
   }
@@ -508,6 +519,7 @@ export function Room() {
     replayScene()
   }
   function play(key: Action) {
+    if (living) setRequested('home')
     switchScene(false)
     setCustom(key)
     returnToRoom()
@@ -517,13 +529,12 @@ export function Room() {
       <div className="stage">
         <div className="room-title">
           <button
-            className="icon"
-            data-testid="keepsakes-open"
-            aria-label="回忆架"
-            title="回忆架"
-            onClick={() => open('keepsakes')}
+            className="venue-switch"
+            aria-label="场景"
+            aria-haspopup="dialog"
+            onClick={() => open('scenes', { venue: place, visit })}
           >
-            <Library />
+            {venues[place]} <ChevronDown />
           </button>
           <button aria-label="双人空间" className="studio-faces" onClick={() => open('pair')}>
             <Avatar id={me.id} />
@@ -540,20 +551,19 @@ export function Room() {
           </button>
         </div>
         <RoomClock now={now} night={night} toggle={() => setNight(!night)} />
-        {!preview && (
-          <div className="scene-picker" role="group" aria-label="小屋模式">
-            <button aria-pressed={!!daily} onClick={() => switchScene(true)}>
-              日常
-            </button>
-            <button aria-pressed={!daily} onClick={() => switchScene(false)}>
-              回忆
-            </button>
-          </div>
-        )}
-        <div className="scene" data-activity={sceneKey} data-closeup={focus}>
+        <div className="scene-picker" role="group" aria-label="小屋模式">
+          <button aria-pressed={!!daily} onClick={() => switchScene(true)}>
+            日常
+          </button>
+          <button aria-pressed={!daily} onClick={() => switchScene(false)}>
+            回忆
+          </button>
+        </div>
+        <div className="scene" data-place={place} data-activity={sceneKey} data-closeup={focus}>
           <div className="scene-viewport" ref={viewport}>
             <Suspense fallback={<div className="empty">正在布置小屋…</div>}>
               <Scene
+                place={place}
                 action={action}
                 daily={daily}
                 catCall={catCall}
@@ -562,13 +572,10 @@ export function Room() {
                 night={night}
                 photo={photo?.data.image}
                 onTap={focus === undefined ? replayScene : () => setFocus(undefined)}
-                keepsakes={life.keepsakes}
-                onKeepsake={(id) => open('detail', { id })}
                 companionPhoto={linked?.data.image}
                 appearance={looks}
                 gift={daily ? undefined : gift}
                 giftFrom={members[0]?.id === from ? 0 : 1}
-                learned={learned}
               />
             </Suspense>
           </div>
@@ -608,9 +615,9 @@ export function Room() {
             <Cat />
             唤猫
           </button>
-          <button data-testid="habits-open" onClick={() => open('habits')}>
-            <Sprout />
-            小习惯{pending && <i />}
+          <button data-testid="keepsakes-open" onClick={() => open('keepsakes')}>
+            <Library />
+            物品墙
           </button>
           <button onClick={showControls} aria-controls="studio-controls">
             <PersonStanding />
@@ -624,17 +631,15 @@ export function Room() {
       </div>
       <div className="card controls" id="studio-controls" ref={controls} tabIndex={-1}>
         <div className="wide-modes">
-          {!preview && (
-            <button
-              className="soft"
-              onClick={() => {
-                switchScene(!daily)
-                returnToRoom()
-              }}
-            >
-              {daily ? '回忆' : '日常'}
-            </button>
-          )}
+          <button
+            className="soft"
+            onClick={() => {
+              switchScene(!daily)
+              returnToRoom()
+            }}
+          >
+            {daily ? '回忆' : '日常'}
+          </button>
           {daily && <DailyCaption pair={daily} focus={focus} setFocus={setFocus} />}
           {daily && trialPair && (
             <button className="exit-trial" onClick={() => switchScene(true)}>
@@ -643,7 +648,7 @@ export function Room() {
           )}
         </div>
         <small className="room-gestures">
-          拖动旋转 · 点物件看回忆 · {focus === undefined ? '点空处重播' : '点空处回到全景'}
+          拖动旋转 · {focus === undefined ? '点空处重播' : '点空处回到全景'}
         </small>
         {photo && (
           <button className="line focus-photo" onClick={() => open('detail', { id: photo.id })}>
@@ -651,7 +656,7 @@ export function Room() {
             <span className="grow">
               <b>{photo.data.text || photo.data.date}</b>
               <small>
-                {objects[photo.data.action][0]} ·{' '}
+                {souvenirs[souvenirFor(photo.data)]} ·{' '}
                 {echo
                   ? (echo.memberId === me.id ? '我' : other.name) + '的回应'
                   : photo.memberId === me.id
@@ -663,86 +668,49 @@ export function Room() {
           </button>
         )}
         {gift && (
-          <button
-            className="line showing"
-            onClick={() => (learned ? open('habits', { action }) : open('detail', { id: photo?.id }))}
-          >
+          <button className="line showing" onClick={() => open('detail', { id: photo?.id })}>
             <Mini item={gift} />
             <span className="grow">
-              {learned ? (
-                <b data-testid="room-learned">小屋习惯 · {gifts[gift]}</b>
-              ) : (
-                <b data-testid="room-echo">{echo?.data.text || gifts[gift]}</b>
-              )}
-              <small>
-                {learned
-                  ? preview
-                    ? '习惯预演 · 不会生成回应'
-                    : '双方教会的动画'
-                  : (echo?.sample ? '示例 · ' : '') + gifts[gift] + (linked ? ' · 双人相框' : '')}
-              </small>
+              <b data-testid="room-echo">{echo?.data.text || gifts[gift]}</b>
+              <small>{(echo?.sample ? '示例 · ' : '') + gifts[gift] + (linked ? ' · 双人相框' : '')}</small>
             </span>
             {linked && <img alt="" src={linked.data.image} />}
           </button>
         )}
-        <Head>{preview ? '习惯预演' : '试试其他动作'}</Head>
-        {preview ? (
-          <button className="soft end-preview" onClick={() => navigate('room')}>
-            结束预演，回到小屋
+        <Head>试试其他动作</Head>
+        <div className="actions" role="group" aria-label="双人动作" tabIndex={-1}>
+          {(Object.keys(actions) as Action[]).map((k) => (
+            <button
+              key={k}
+              aria-pressed={k === playingAction}
+              className={k === playingAction ? 'selected' : ''}
+              onClick={() => play(k)}
+            >
+              {actions[k]}
+            </button>
+          ))}
+        </div>
+        {photo && custom && (
+          <button
+            className="soft"
+            onClick={() => {
+              setCustom(undefined)
+              returnToRoom()
+            }}
+          >
+            回到照片原来的动作
           </button>
-        ) : (
-          <>
-            <div className="actions" role="group" aria-label="双人动作" tabIndex={-1}>
-              {(Object.keys(actions) as Action[]).map((k) => (
-                <button
-                  key={k}
-                  aria-pressed={k === playingAction}
-                  className={k === playingAction ? 'selected' : ''}
-                  onClick={() => play(k)}
-                >
-                  {actions[k]}
-                </button>
-              ))}
-            </div>
-            <Head>换一段回忆</Head>
-            {photo ? (
-              <>
-                <div className="reel">
-                  {photos.slice(0, 24).map((p) => (
-                    <button
-                      key={p.id}
-                      className={p.id === photo.id ? 'chosen' : ''}
-                      onClick={() => {
-                        choose(p.id)
-                        switchScene(false)
-                        returnToRoom()
-                      }}
-                    >
-                      <img alt={p.data.text || p.data.date} src={p.data.image} />
-                    </button>
-                  ))}
-                </div>
-                {custom && (
-                  <button
-                    className="soft"
-                    onClick={() => {
-                      setCustom(undefined)
-                      returnToRoom()
-                    }}
-                  >
-                    回到照片原来的动作
-                  </button>
-                )}
-                {photos.length > 24 && (
-                  <button className="soft" onClick={() => navigate('album')}>
-                    选择更早的照片
-                  </button>
-                )}
-              </>
-            ) : (
-              <Empty click={() => open('upload')}>用照片匹配小屋动作</Empty>
-            )}
-          </>
+        )}
+        {!photo && (
+          <Empty
+            click={() =>
+              open('upload', {
+                souvenir: place === 'beach' ? 'shell' : place === 'mall' ? 'bag' : undefined,
+              })
+            }
+          >
+            {place === 'home' ? '用照片匹配小屋动作' : '添加一张' + venues[place] + '的照片'}
+          </Empty>
         )}
       </div>
     </section>

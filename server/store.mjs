@@ -3,12 +3,12 @@ import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import { ApiError, check, checkNewId, MiB, personalKinds, spots, validateRecord } from './validation.mjs'
+import { ApiError, check, checkNewId, MiB, personalKinds, validateRecord } from './validation.mjs'
 
 const digest = (text) => createHash('sha256').update(text).digest('hex')
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
-const shared = new Set(['couple', 'pin'])
-const reusable = new Set([...shared, 'habit', ...personalKinds])
+const reusable = new Set(['couple', ...personalKinds])
+// 继续使用旧索引，删除照片时一并解除旧版摆放引用，无需扫描相册或重建索引。
 const targets = "deleted=0 AND kind IN ('echo','pin')"
 const companions = "deleted=0 AND kind='echo'"
 function invitation() {
@@ -158,7 +158,7 @@ export class Store {
 
   save({ roomId, id: memberId }, body) {
     validateRecord(body, memberId)
-    const { id, kind, deleted = false, ifSeq, expectedPins, createOnly } = body
+    const { id, kind, deleted = false, ifSeq, createOnly } = body
     return this.write(() => {
       if (kind === 'cycleStatus' && !deleted) {
         const member = this.db
@@ -176,7 +176,7 @@ export class Store {
         .get(roomId, id)
       if (!previous) checkNewId(body)
       if (previous && previous.kind !== kind) throw new ApiError(409, 'CONFLICT', '该记录标识已被占用')
-      if (previous && !shared.has(kind) && previous.memberId !== memberId) {
+      if (previous && kind !== 'couple' && previous.memberId !== memberId) {
         throw new ApiError(403, 'FORBIDDEN', '只能修改自己发布的内容')
       }
       const liveSeq = previous && !previous.deleted ? previous.seq : 0
@@ -184,7 +184,6 @@ export class Store {
       const withdraw = kind === 'cycleStatus' && deleted && ifSeq > 0
       if (!withdraw && ifSeq !== undefined && ifSeq !== liveSeq)
         throw new ApiError(409, 'CONFLICT', '这条记录已发生变化，请刷新后再操作')
-      if (expectedPins) this.#checkPinVersions(roomId, expectedPins)
       if (deleted && (!previous || (ifSeq === 0 && previous.deleted)))
         throw new ApiError(404, 'NOT_FOUND', '未找到记录')
       if (previous?.deleted && !deleted && !reusable.has(kind))
@@ -197,25 +196,10 @@ export class Store {
         if (isDeepStrictEqual(current.data, body.data)) return current
         if (createOnly) throw new ApiError(409, 'CONFLICT', '同一标识的照片内容已变化，请刷新相册')
       }
-      if (!deleted && (kind === 'echo' || kind === 'pin')) {
-        const source = this.#checkLinks(roomId, memberId, body, previous)
-        if (source) this.#put(roomId, { ...source, memberId, deleted: true }, source)
-      }
+      if (!deleted && kind === 'echo') this.#checkEcho(roomId, memberId, body, previous)
       if (deleted && kind === 'photo') this.#unlinkPhoto(roomId, id)
       return this.#put(roomId, { ...body, memberId }, previous)
     })
-  }
-
-  #checkPinVersions(roomId, expectedPins) {
-    // 原位置可能已被替换，不能只检查现在仍指向该照片的位置。
-    const live = this.db.prepare(
-      "SELECT seq FROM records WHERE roomId=? AND id=? AND kind='pin' AND deleted=0",
-    )
-    for (const spot of spots) {
-      const actual = live.get(roomId, 'pin_' + spot)?.seq ?? 0
-      if (expectedPins[spot] !== actual)
-        throw new ApiError(409, 'CONFLICT', '小屋摆设已发生变化，请刷新后再摆放')
-    }
   }
 
   #photoOwner(roomId, id) {
@@ -232,23 +216,15 @@ export class Store {
       .all(roomId, id)
   }
 
-  #checkLinks(roomId, memberId, { kind, id, data, expectedPins }, previous) {
-    if (kind === 'pin' && !data.photoId) return
-    if (kind === 'echo' && previous && previous.photoId !== data.photoId)
+  #checkEcho(roomId, memberId, { id, data }, previous) {
+    if (previous && previous.photoId !== data.photoId)
       throw new ApiError(409, 'CONFLICT', '回应不能改到另一张照片')
-    const owner = this.#photoOwner(roomId, data.photoId)
-    if (kind === 'echo') {
-      if (owner === memberId) throw new ApiError(403, 'FORBIDDEN', '只能回应对方的照片')
-      if (data.companionId && this.#photoOwner(roomId, data.companionId) !== memberId)
-        throw new ApiError(403, 'FORBIDDEN', '回应只能附上自己的照片')
-    }
-    const existing = this.#targets(roomId, data.photoId).find((row) => row.kind === kind && row.id !== id)
-    if (existing) {
-      if (kind === 'pin' && expectedPins) return existing
-      const reason =
-        kind === 'echo' ? '这张照片已有回应，请编辑原回应' : '这张照片已固定在其他位置，请先取消固定'
-      throw new ApiError(409, 'CONFLICT', reason)
-    }
+    if (this.#photoOwner(roomId, data.photoId) === memberId)
+      throw new ApiError(403, 'FORBIDDEN', '只能回应对方的照片')
+    if (data.companionId && this.#photoOwner(roomId, data.companionId) !== memberId)
+      throw new ApiError(403, 'FORBIDDEN', '回应只能附上自己的照片')
+    if (this.#targets(roomId, data.photoId).some((row) => row.kind === 'echo' && row.id !== id))
+      throw new ApiError(409, 'CONFLICT', '这张照片已有回应，请编辑原回应')
   }
 
   // 先同步解除引用，再同步删除原图，跨页读取时仍保留引用关系的完整性。
@@ -304,10 +280,10 @@ export class Store {
     let hasMore = false
     let cursor = after
     // 只保留记录最新版本，删除后保留空标记。读取时不把整本相册装进内存。
-    // Backgrounds only decorate the owner's home page. Omit the image even
-    // from the partner's raw increment stream, including on a fresh install.
+    // 在分页前剔除下线功能的旧记录及他人背景，避免计入本页和后续页的大小。
     const rows = this.db.prepare(
-      "SELECT * FROM records WHERE roomId=? AND seq>? AND (kind!='cover' OR memberId=?) ORDER BY seq LIMIT 101",
+      `SELECT * FROM records WHERE roomId=? AND seq>? AND kind NOT IN ('habit','pin')
+       AND (kind!='cover' OR memberId=?) ORDER BY seq LIMIT 101`,
     )
     for (const row of rows.iterate(roomId, after, memberId)) {
       if (records.length >= 100 || bytes + row.size > 4 * MiB) {
@@ -318,7 +294,7 @@ export class Store {
       records.push(unpack(row))
       cursor = row.seq
     }
-    return { members, records, cursor, hasMore, routines: true, personalization: true }
+    return { members, records, cursor, hasMore, routines: true, personalization: true, memoryWall: true }
   }
 
   chargeAI(limit) {

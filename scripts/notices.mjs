@@ -4,11 +4,11 @@ const lock = JSON.parse(read('package-lock.json'))
 const parts = [
   '恋屿 / Heartnest — third-party notices',
   [
-    'Paired avatars',
+    'Paired avatars and keepsakes',
     'Shore · Ryan Jacobson on Unsplash · https://unsplash.com/photos/_hFUm0Q5ZNI',
     'https://unsplash.com/license',
     'Ink · Pablo Stanley · Open Peeps · https://www.openpeeps.com/ · CC0 1.0',
-    'Pets · Microsoft Fluent UI Emoji · https://github.com/microsoft/fluentui-emoji',
+    'Pets and memory wall · Microsoft Fluent UI Emoji · https://github.com/microsoft/fluentui-emoji',
     read('public/art/fluent-emoji-license.txt').trimEnd(),
   ].join('\n'),
 ]

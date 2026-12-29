@@ -129,7 +129,34 @@ async function conflicts(p, result) {
   await modal(p).getByTestId('echo-text').filter({ hasText: '新窗口的回应' }).waitFor()
 }
 
+async function sceneDraft() {
+  const p = await page(320, 568, 1, withWebkit)
+  await p.emulateMedia({ reducedMotion: 'reduce' })
+  await tap(p, '小屋')
+  await tap(p, '场景')
+  await tap(modal(p), '商场')
+  await tap(p, '添加一张商场的照片')
+  await tap(modal(p), '试用样片')
+  await modal(p).getByAltText('预览').waitFor()
+  assert.equal(await modal(p).getByLabel('纪念物').inputValue(), 'bag')
+  await modal(p).locator('textarea').fill('橱窗里的甜点')
+  // Don't wait for the debounce timer or for the "saved" indicator.
+  await tap(modal(p), '关闭')
+  await modal(p).waitFor({ state: 'hidden' })
+  await p.reload()
+  await tap(p, '记录')
+  await tap(modal(p), '拍照')
+  assert.equal(await modal(p).getByLabel('纪念物').inputValue(), 'bag')
+  assert.equal(await modal(p).locator('textarea').inputValue(), '橱窗里的甜点')
+  await tap(modal(p), '保存并去小屋')
+  await p.locator('.scene[data-place="mall"]').waitFor()
+  await tap(p, '物品墙')
+  await modal(p).getByTestId('item-bag').tap()
+  await modal(p).getByAltText('橱窗里的甜点').waitFor()
+  await p.close()
+}
 try {
+  await sceneDraft()
   const p = await page(320, 620, 1, withWebkit)
   await searchAndSave(p)
   const result = await caption(p)

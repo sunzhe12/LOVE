@@ -30,7 +30,8 @@ export type Gender = 'unspecified' | 'female' | 'male'
 export type Member = { id: string; name: string; gender?: Gender }
 export type Phase = 'period' | 'follicular' | 'luteal' | 'unknown'
 export type Gift = 'tea' | 'flower' | 'star'
-export type Spot = 'table' | 'shelf' | 'wall'
+export type Souvenir =
+  'shell' | 'bag' | 'cake' | 'case' | 'heart' | 'camera' | 'vinyl' | 'moon' | 'paw' | 'flower'
 export type Data = {
   avatar: { image: string; style: number }
   cover: { image: string }
@@ -38,13 +39,11 @@ export type Data = {
   cycleStatus: { day: string; phase: Phase }
   routine: Routine
   echo: { photoId: string; companionId: string; gift: Gift; text: string }
-  habit: { action: Action; gift: Gift; state: 'yes' | 'no' }
-  pin: { spot: Spot; photoId: string }
   couple: { date: string }
   date: { text: string; date: string; yearly: boolean }
   wish: { text: string; date: string; done: boolean }
   message: { text: string }
-  photo: { text: string; date: string; image: string; action: Action; label: string }
+  photo: { text: string; date: string; image: string; action: Action; label: string; souvenir?: Souvenir }
   mood: { text: string; mood: string }
 }
 export type Kind = keyof Data

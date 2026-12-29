@@ -1,14 +1,25 @@
 import * as T from 'three'
-import { Clay, group, ivory, rose, yolk, wood, type Shadow } from './models'
+import { Clay, group, ivory, rose, yolk, wood, ink, type Shadow } from './models'
 import type { Action } from '../lib/model'
 import type { RoomProps } from './RoomScene'
 import { defaultLooks } from '../lib/life'
 import { avatar, type Avatar } from './avatar'
 import { dailyPose, deskDisplay } from './daily'
-import { toyCamera } from './keepsakes'
+
 import { giftExchange, type GiftPose } from './gifts'
 
 const { PI, sin, cos } = Math
+
+function toyCamera(b: Clay) {
+  const forward: [number, number, number] = [PI / 2, 0, 0]
+  b.box('#fff1ce', [0, 0, 0], [0.799, 0.508, 0.298], 0.081)
+  b.box(rose, [0, -0.039, 0.151], [0.776, 0.237, 0.034], 0.021)
+  b.box(ink, [0, 0.249, 0], [0.232, 0.133, 0.21], 0.029)
+  b.pot(ink, [0, 0, 0.176], 0.172, 0.179, 0.126, forward)
+  b.pot('#638094', [0, 0, 0.257], 0.121, 0.121, 0.061, forward)
+  b.ball(ivory, [-0.047, 0.055, 0.285], 0.037)
+  b.ball(yolk, [0.26, 0.248, 0], 0.071)
+}
 
 function sharedPose(stage: T.Group, a: Avatar) {
   const { root, hips, upper, head, limbs, contact, side, glance } = a
@@ -183,7 +194,6 @@ function sharedPose(stage: T.Group, a: Avatar) {
 export function couple(parent: T.Group, shade: Shadow) {
   const stage = group(parent, 0.68, 0.037, 0.68)
   stage.rotation.y = PI / 4
-  stage.scale.setScalar(0.63)
   const actors = [avatar(stage, true, shade), avatar(stage, false, shade)] as const
   const shared = actors.map((a) => sharedPose(stage, a))
   const dailyActors = actors.map((a) => dailyPose(parent, a))
@@ -209,11 +219,15 @@ export function couple(parent: T.Group, shade: Shadow) {
     return spark
   })
   return (
-    { action, gift: kind, giftFrom, appearance, learned, daily }: RoomProps,
+    { action, gift: kind, giftFrom, appearance, place, daily }: RoomProps,
     t: number,
     burst: number,
   ): readonly [T.Vector3, T.Vector3] | undefined => {
     stage.visible = !daily
+    // Leave a strip behind the walking pair for the cat's seaside route.
+    const outing = place === 'beach' || place === 'mall'
+    stage.scale.setScalar(outing ? 0.78 : 0.63)
+    stage.position.x = stage.position.z = outing ? 0.831 : 0.68
     lightScreen(!!daily?.includes('work'), t)
     const gift = exchange(daily ? undefined : kind, giftFrom, t)
     for (let i = 0; i < 2; i++) {
@@ -231,7 +245,6 @@ export function couple(parent: T.Group, shade: Shadow) {
       dailyActors[1].lookToward(targets[0], t)
       return targets
     }
-    if (gift && learned && gift.time > 3.3) burst = gift.time - 3.3
     for (let i = 0; i < sparks.length; i++) {
       const spark = sparks[i],
         age = burst - (i % 4) * 0.06
@@ -251,9 +264,7 @@ export function couple(parent: T.Group, shade: Shadow) {
     for (let i = 0; i < 3; i++) {
       const phase = t * 2.2 + i * 0.71
       const h = hearts[i]
-      h.visible =
-        i === 1 ||
-        (gift ? !!learned && gift.pass * gift.strength > 0.63 : action === 'hug' || action === 'dance')
+      h.visible = i === 1 || (!gift && (action === 'hug' || action === 'dance'))
       h.scale.setScalar((i === 1 ? 1.08 : 0.84) + 0.144 * sin(phase * 2))
       h.position.set(
         (i - 1) * 0.514 + 0.099 * sin(phase) + (gift ? 0.85 * gift.x * gift.strength : 0),

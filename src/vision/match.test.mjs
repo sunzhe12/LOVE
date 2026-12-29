@@ -43,6 +43,7 @@ test('图像类别索引保留 0 号背景，低分与无关类别不做推断',
     const scores = new Float32Array(1001)
     scores[index] = 0.55
     assert.equal(matchScores(scores)?.action, action)
+    if (index === 979) assert.equal(matchScores(scores)?.label, '海边')
   }
   const scores = new Float32Array(1001)
   scores[929] = 0.14
@@ -83,6 +84,12 @@ test('用实际模型文件离线推理，重复执行不积累张量', async ()
   assert.equal(first.length, 1001)
   assert.ok(Math.abs(first.reduce((a, b) => a + b, 0) - 1) < 1e-5)
   assert.deepEqual(matchScores(first), { action: 'picnic', label: '美食饮品', source: '本机识图' })
+  const shore = await sharp(readFileSync(new URL('../../public/art/photo0.webp', import.meta.url)))
+    .resize(224, 224)
+    .ensureAlpha()
+    .raw()
+    .toBuffer()
+  assert.deepEqual(matchScores(predict(shore)), { action: 'walk', label: '海边', source: '本机识图' })
   assert.deepEqual(predict(input), first)
   assert.equal(memory().numTensors, count)
 })

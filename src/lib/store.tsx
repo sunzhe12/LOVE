@@ -3,11 +3,11 @@ import { openDB } from 'idb'
 import { routineId, type Daily, type Routine } from './routines'
 import { diaryKey, todayPhase, type Period } from './cycle'
 import { avatarSet, avatarSets } from './avatars'
-import { localChanges, projectLife, defaultLooks, type Look, type PinSnapshot } from './life'
+import { localChanges, projectLife, defaultLooks, type Look } from './life'
 import { clearRoomDrafts, clearPhotoDrafts, currentSession, scopeFor } from './uploadDraft'
 import { trial, trialPermission, readEntry, startInvite } from './entry'
 import {
-  type Action,
+  type Souvenir,
   type Gender,
   type Kind,
   type Entry,
@@ -21,11 +21,12 @@ import {
   until,
 } from './model'
 
+import type { Venue } from './memory'
 export type Tab = 'home' | 'chat' | 'album' | 'room' | 'us'
 export type Panel =
   | 'echo'
-  | 'place'
-  | 'habits'
+  | 'collection'
+  | 'scenes'
   | 'routine'
   | 'keepsakes'
   | 'look'
@@ -56,7 +57,9 @@ export type Screen = {
   companion?: string
   returnToEcho?: boolean
   invite?: string
-  action?: Action
+  souvenir?: Souvenir
+  venue?: Venue
+  visit?: (next: Venue) => void
   id?: string
   task?: Task
   text?: string
@@ -74,6 +77,7 @@ type Changes = {
   records: Entry[]
   cursor: number
   hasMore: boolean
+  memoryWall?: boolean
   routines?: boolean
   personalization?: boolean
 }
@@ -156,7 +160,7 @@ export function merge(current: Entry[], rows: Entry[]) {
   for (const row of rows) if ((values.get(row.id)?.seq ?? -1) <= row.seq) values.set(row.id, row)
   return [...values.values()]
 }
-type WriteOptions = { createOnly?: boolean; createdAt?: number; ifSeq?: number; expectedPins?: PinSnapshot }
+type WriteOptions = { createOnly?: boolean; createdAt?: number; ifSeq?: number }
 async function writeLocal(inputRows: Entry[] | 'clear-samples', options: WriteOptions = {}) {
   const tx = (await db).transaction('local', 'readwrite')
   // Another tab may have turned a sample into a personal record while this tab was open.
@@ -165,9 +169,7 @@ async function writeLocal(inputRows: Entry[] | 'clear-samples', options: WriteOp
     inputRows === 'clear-samples'
       ? (snapshot ?? []).filter((r) => r.sample).map((r) => ({ ...r, deleted: true }))
       : inputRows
-  const related = changes.some(
-    (x) => ['pin', 'habit', 'echo'].includes(x.kind) || (x.deleted && x.kind === 'photo'),
-  )
+  const related = changes.some((x) => x.kind === 'echo' || (x.deleted && x.kind === 'photo'))
   if (inputRows !== 'clear-samples' && changes.length === 1) {
     const input = changes[0]
     const prev: Entry | undefined = await tx.store.get(input.id)
@@ -192,9 +194,7 @@ async function writeLocal(inputRows: Entry[] | 'clear-samples', options: WriteOp
     )
       throw new RequestError('CONFLICT', '这条记录已经更新，请刷新后重试')
   }
-  const result = related
-    ? localChanges(snapshot ?? (await tx.store.getAll()), changes, options.expectedPins)
-    : changes
+  const result = related ? localChanges(snapshot ?? (await tx.store.getAll()), changes) : changes
   for (const r of result) {
     if (r.deleted) await tx.store.delete(r.id)
     else await tx.store.put(r)
@@ -202,7 +202,7 @@ async function writeLocal(inputRows: Entry[] | 'clear-samples', options: WriteOp
   await tx.done
   return result
 }
-const shared = new Set<Kind>(['couple', 'pin'])
+const shared = new Set<Kind>(['couple'])
 const personal = new Set<Kind>(['avatar', 'cover', 'look', 'cycleStatus', 'routine'])
 function useStore() {
   const [session, setSession] = useState<Session | null>(() =>
@@ -225,7 +225,7 @@ function useStore() {
   const outgoing = useRef<{ id: string; text: string; createdAt: number; busy: boolean } | null>(null)
   const [viewVersion, newView] = useState(0)
   const [roomId, setRoomId] = useState('')
-  const [lesson, setLesson] = useState<Action>()
+  const [wallSupport, setWallSupport] = useState(false)
   const [toast, setToast] = useState('')
   const [personalSupport, setPersonalSupport] = useState(false)
   const [cycleRevision, refreshDiary] = useState(0)
@@ -269,12 +269,11 @@ function useStore() {
         : [...old, { panel, ...options }]
     })
   }
-  function navigate(target: Tab, id = '', preview?: Action) {
+  function navigate(target: Tab, id = '') {
     if (target === 'room' || (target === 'album' && id)) newView((v) => v + 1)
     setStack([])
     setTab(target)
     setRoomId(id)
-    setLesson(preview)
     window.scrollTo(0, 0)
   }
   function removeObsoleteDrafts(changes: Entry[]) {
@@ -293,6 +292,7 @@ function useStore() {
     setCycleSyncFailed(false)
     active.current = next?.token
     setReady(false)
+    setWallSupport(false)
     setRoutineSupport(false)
     setConnection('loading')
     setMembers(next ? [] : localMembers())
@@ -373,6 +373,7 @@ function useStore() {
           const changes = await request<Changes>('sync?after=' + cursor, undefined, session)
           if (stop || !isCurrent(session)) return
           cursor = changes.cursor
+          setWallSupport(changes.memoryWall === true)
           setRoutineSupport(changes.routines === true)
           setPersonalSupport(changes.personalization === true)
           if (changes.records.length) {
@@ -443,10 +444,16 @@ function useStore() {
       document.removeEventListener('visibilitychange', refresh)
     }
   }, [session?.token])
-  const rows = useMemo(() => all.filter((v) => !v.deleted).sort((a, b) => stamp(b) - stamp(a)), [all])
+  const rows = useMemo(
+    () =>
+      all
+        .filter((v) => !v.deleted && !['habit', 'pin'].includes(v.kind))
+        .sort((a, b) => stamp(b) - stamp(a)),
+    [all],
+  )
   const byKind = <K extends Kind>(kind: K) =>
     rows.filter((e): e is Extract<Entry, { kind: K }> => e.kind === kind)
-  const life = useMemo(() => projectLife(rows, members), [rows, members])
+  const life = useMemo(() => projectLife(rows), [rows])
   const photos = life.photos
   const moods = byKind('mood')
   const dates = byKind('date')
@@ -507,14 +514,13 @@ function useStore() {
     if (personal.has(row.kind) && row.id !== row.kind + '_' + myId) throw Error('只能修改自己的设置')
     if (session) {
       const { kind, id, data, deleted } = row
-      const { ifSeq, createOnly, expectedPins } = options
+      const { ifSeq, createOnly } = options
       try {
         row = await request<Entry>(
           'record',
-          { id, kind, ...(deleted ? { deleted } : { data }), ifSeq, createOnly, expectedPins },
+          { id, kind, ...(deleted ? { deleted } : { data }), ifSeq, createOnly },
           session,
         )
-        if (expectedPins) void refreshNow.current()
       } catch (error) {
         if (session.token === active.current) void refreshNow.current()
         throw error
@@ -751,7 +757,7 @@ function useStore() {
     dismiss,
     returnWithPhoto,
     roomId,
-    lesson,
+    canChooseSouvenir: !session || wallSupport,
     viewVersion,
     toast,
     notify,

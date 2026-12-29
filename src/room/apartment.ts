@@ -1,5 +1,4 @@
 import * as T from 'three'
-import { houseCat } from './cat'
 import { Clay, group, ivory, type Shadow } from './models'
 import {
   branches,
@@ -240,13 +239,12 @@ function cabinet(parent: T.Group, b: Clay) {
   b.pot(steel, [2.136, 0.896, -2.575], 0.06, 0.06, 0.109)
   for (const i of [-1, 0, 1])
     b.pot('#403126', [2.136 + 0.04 * i, 1.012, -2.575], 0.005, 0.005, 0.236, [0, 0, -0.4 * i])
-  const player = new Clay()
-  player.box('#463b32', [1.28, 0.895, -2.55], [0.77, 0.09, 0.57], 0.015)
-  player.pot('#99968d', [1.188, 0.955, -2.51], 0.213, 0.214, 0.041)
-  player.pot('#242428', [1.188, 0.979, -2.51], 0.223, 0.223, 0.013)
-  player.pot('#af7747', [1.188, 0.989, -2.51], 0.061, 0.061, 0.012)
-  player.pot(coal, [1.54, 0.995, -2.74], 0.057, 0.059, 0.113)
-  player.line(
+  b.box('#463b32', [1.28, 0.895, -2.55], [0.77, 0.09, 0.57], 0.015)
+  b.pot('#99968d', [1.188, 0.955, -2.51], 0.213, 0.214, 0.041)
+  b.pot('#242428', [1.188, 0.979, -2.51], 0.223, 0.223, 0.013)
+  b.pot('#af7747', [1.188, 0.989, -2.51], 0.061, 0.061, 0.012)
+  b.pot(coal, [1.54, 0.995, -2.74], 0.057, 0.059, 0.113)
+  b.line(
     steel,
     [
       [1.54, 1.041, -2.74],
@@ -255,7 +253,6 @@ function cabinet(parent: T.Group, b: Clay) {
     ],
     0.013,
   )
-  return player.flush(parent)
 }
 
 function sofa(parent: T.Group, shadow: Shadow) {
@@ -286,11 +283,9 @@ function lounge(parent: T.Group, b: Clay, shadow: Shadow) {
   b.pot('#1d1c1e', [2.3, 0.081, 0.53], 0.278, 0.322, 0.096)
   b.pot('#171719', [2.3, 0.281, 0.53], 0.056, 0.161, 0.382)
   b.pot('#505054', [2.3, 0.452, 0.53], 0.522, 0.507, 0.067)
-  const books = new Clay()
-  books.box('#c9c2b6', [2.303, 0.509, 0.565], [0.352, 0.046, 0.464], 0.005, [0, -0.28, 0])
-  books.box('#eeeadf', [2.297, 0.551, 0.557], [0.322, 0.047, 0.432], 0.005, [0, 0.083, 0])
-  books.box('#524f48', [2.29, 0.58, 0.578], [0.264, 0.017, 0.216], 0, [0, 0.083, 0])
-  return books.flush(parent)
+  b.box('#c9c2b6', [2.303, 0.509, 0.565], [0.352, 0.046, 0.464], 0.005, [0, -0.28, 0])
+  b.box('#eeeadf', [2.297, 0.551, 0.557], [0.322, 0.047, 0.432], 0.005, [0, 0.083, 0])
+  b.box('#524f48', [2.29, 0.58, 0.578], [0.264, 0.017, 0.216], 0, [0, 0.083, 0])
 }
 
 export function apartment(parent: T.Group, shadow: Shadow) {
@@ -298,11 +293,10 @@ export function apartment(parent: T.Group, shadow: Shadow) {
   const room = shell(parent, b)
   const updateClock = clock(parent, b)
   bed(b)
-  const cat = houseCat(parent, shadow)
   desk(parent, b, shadow)
-  const radio = cabinet(parent, b)
+  cabinet(parent, b)
   flowers(b)
-  const snacks = lounge(parent, b, shadow)
+  lounge(parent, b, shadow)
   b.pot(coal, [0.256, 0.072, 2.728], 0.184, 0.197, 0.071)
   b.pot(coal, [0.256, 1.217, 2.728], 0.014, 0.014, 2.321)
   b.pot(coal, [1.75, 2.406, -2.95], 0.093, 0.093, 0.068, [pi / 2, 0, 0])
@@ -321,5 +315,5 @@ export function apartment(parent: T.Group, shadow: Shadow) {
   b.ball('#fff4e6', [0.256, 2.37, 2.728], 0.189)
   b.ball('#fff2d7', [1.75, 2.022, -2.725], 0.103)
   b.flush(parent, false)
-  return { ...room, updateClock, cat, snacks, radio }
+  return { ...room, updateClock }
 }

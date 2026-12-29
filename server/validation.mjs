@@ -58,14 +58,12 @@ function image(value, jpegOnly = false) {
 
 const schema = {
   message: ['text'],
-  photo: ['image', 'text', 'date', 'action', 'label'],
+  photo: ['image', 'text', 'date', 'action', 'label', 'souvenir'],
   date: ['text', 'date', 'yearly'],
   wish: ['text', 'done', 'date'],
   mood: ['text', 'mood'],
   couple: ['date'],
   echo: ['photoId', 'companionId', 'gift', 'text'],
-  habit: ['action', 'gift', 'state'],
-  pin: ['spot', 'photoId'],
   routine: ['weekday', 'weekend'],
   avatar: ['image', 'style'],
   cover: ['image'],
@@ -74,49 +72,28 @@ const schema = {
 }
 
 const actions = ['hug', 'dance', 'picnic', 'walk', 'photo', 'rest']
-export const spots = ['table', 'shelf', 'wall']
+const souvenirs = ['shell', 'bag', 'cake', 'case', 'heart', 'camera', 'vinyl', 'moon', 'paw', 'flower']
 const validId = (value) => typeof value === 'string' && /^[A-Za-z0-9_-]{1,96}$/.test(value)
 const validSeq = (value) => Number.isSafeInteger(value) && value >= 0
 export const personalKinds = new Set(['routine', 'avatar', 'cover', 'look', 'cycleStatus'])
 const personalId = new RegExp('^(' + [...personalKinds].join('|') + ')_[0-9a-f-]{36}$')
 const activities = new Set(['auto', 'work', 'read', 'tea', 'music', 'nap'])
-const habitId = new RegExp('^habit_([0-9a-f-]{36})_(' + actions.join('|') + ')$')
 
 // 旧版自定义记录若恰好用了新标识，仍可原样编辑和删除。
 export function checkNewId({ kind, id }) {
-  check(kind === 'pin' || !spots.some((spot) => id === 'pin_' + spot), '该标识已保留给小屋摆设')
   check(personalKinds.has(kind) || !personalId.test(id), '该标识已保留给成员个人设置')
-  check(kind === 'habit' || !habitId.test(id), '该标识已保留给习惯选择')
 }
 
 export function validateRecord(body, memberId) {
-  keys(body, ['id', 'kind', 'data', 'deleted', 'ifSeq', 'expectedPins', 'createOnly'])
-  const { id, kind, data, deleted, ifSeq, expectedPins, createOnly } = body
+  keys(body, ['id', 'kind', 'data', 'deleted', 'ifSeq', 'createOnly'])
+  const { id, kind, data, deleted, ifSeq, createOnly } = body
   check(validId(id))
   check(typeof kind === 'string' && Object.hasOwn(schema, kind), '不支持的记录类型')
   check((kind === 'couple') === (id === 'couple'), '在一起的日期应使用固定标识')
   if (ifSeq !== undefined) check(validSeq(ifSeq), '无效的记录版本')
-  if (expectedPins !== undefined) {
-    check(kind === 'pin', '摆放位置版本仅适用于小屋摆设')
-    keys(expectedPins, spots)
-    check(
-      spots.every((spot) => validSeq(expectedPins[spot])),
-      '请提供全部三个摆放位置的版本',
-    )
-  }
   if (createOnly !== undefined) {
     check(createOnly === true && kind === 'photo' && !deleted, '仅新上传照片时可使用 createOnly')
     check(ifSeq === undefined, 'createOnly 与 ifSeq 不能同时使用')
-  }
-  if (kind === 'pin')
-    check(
-      spots.some((spot) => id === 'pin_' + spot),
-      '未知摆放位置',
-    )
-  if (kind === 'habit') {
-    const match = habitId.exec(id)
-    check(match, '习惯选择应使用固定标识')
-    if (match[1] !== memberId) throw new ApiError(403, 'FORBIDDEN', '只能修改自己的习惯选择')
   }
   if (personalKinds.has(kind)) {
     if (id !== kind + '_' + memberId) throw new ApiError(403, 'FORBIDDEN', '只能修改自己的个人设置')
@@ -165,15 +142,8 @@ export function validateRecord(body, memberId) {
   if (kind === 'photo') {
     image(data.image)
     string(data.label, 100, true)
+    check(actions.includes(data.action), '未知动作')
+    if (data.souvenir !== undefined) check(souvenirs.includes(data.souvenir), '未知纪念物')
   }
-  if (kind === 'photo' || kind === 'habit') check(actions.includes(data.action), '未知动作')
-  if (kind === 'habit' || kind === 'echo') check(['tea', 'flower', 'star'].includes(data.gift), '未知礼物')
-  if (kind === 'habit') {
-    check(id === 'habit_' + memberId + '_' + data.action, '习惯选择与动作不符')
-    check(['yes', 'no'].includes(data.state), '请选择同意或拒绝')
-  }
-  if (kind === 'pin') {
-    check(spots.includes(data.spot) && id === 'pin_' + data.spot, '摆设与位置不符')
-    check(data.photoId === '' || validId(data.photoId), '请选择照片或留空')
-  }
+  if (kind === 'echo') check(['tea', 'flower', 'star'].includes(data.gift), '未知礼物')
 }

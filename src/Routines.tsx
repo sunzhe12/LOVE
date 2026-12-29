@@ -263,7 +263,7 @@ export function RoutineEditor({ daily, showDaily }: Screen) {
           {editable && (
             <>
               <details>
-                <summary>小屋怎么学会习惯？</summary>
+                <summary>作息建议从哪里来？</summary>
                 <small>
                   只在本机查看这个角色近 8
                   周、当天记录的照片配文。相同类型的日子和时段里，至少两个不同日期提到同一种活动，才会出现建议。不使用聊天、心情、经期或示例记录。采用并保存后生效，改回默认即可取消。

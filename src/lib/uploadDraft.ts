@@ -1,5 +1,5 @@
 import { openDB, type DBSchema } from 'idb'
-import type { Action, Data } from './model.ts'
+import type { Action, Data, Souvenir } from './model.ts'
 
 // Scope both local roles separately. Two self-hosted servers can reuse the same room and member IDs.
 export type DraftScope = [room: string, server: string, member: string, editId: string]
@@ -11,6 +11,7 @@ export type UploadDraft = {
   text: string
   date: string
   manual: Action | ''
+  souvenir?: Souvenir
   // Retain the exact inferred label, even if the device uses a different model on retry.
   attempt?: { action: Action; label: string; room: boolean; marker?: string }
 }
@@ -32,6 +33,7 @@ export function submission(draft: UploadDraft) {
     date,
     action: attempt.action,
     label: attempt.label,
+    ...(draft.souvenir ? { souvenir: draft.souvenir } : {}),
   }
   return { id, data, options: ifSeq === undefined ? { createOnly: true, createdAt } : { ifSeq } }
 }
@@ -68,7 +70,12 @@ export async function keepDraft(key: DraftScope, draft: UploadDraft, token?: str
   const storage = await db()
   // Check after opening IndexedDB, immediately before enqueueing a write. The token is never stored.
   if (!currentSession(key, token)) throw Error('空间已切换')
-  await storage.put('drafts', draft, key)
+  // A quick reload after closing the sheet can end the page before the
+  // normal auto-commit turn. Queue the commit with the last caption update.
+  const tx = storage.transaction('drafts', 'readwrite')
+  const written = tx.store.put(draft, key)
+  tx.commit?.()
+  await Promise.all([written, tx.done])
 }
 
 export async function forgetDraft(key: DraftScope, id: string, marker?: string) {

@@ -5,6 +5,7 @@ import sharp from 'sharp'
 const { page, close, browser, errors } = await setup()
 const panels = []
 const life = []
+const places = []
 const rooms = []
 const daily = []
 const plans = []
@@ -140,26 +141,32 @@ try {
       await tab.locator('.grid').getByText('周末的下午茶').click()
       await tab.getByTestId('echo-open').click()
       await tab.getByTestId('companion-0').click()
-      await snap('平行生活')
+      await snap('照片回应')
       await closeSheet()
       await go('小屋')
       await waitForRoom(tab)
       await tab.getByTestId('keepsakes-open').click()
-      await snap('回忆架')
-      await closeSheet()
-      await tab.getByTestId('habits-open').click()
-      await snap('小习惯')
-      await tab.getByTestId('habit-yes').click()
-      await tab.getByTestId('habit-inactive').filter({ hasText: '我 · 递杯茶' }).waitFor()
-      assert.equal(await tab.getByTestId('habit-preview').count(), 0)
+      await snap('物品墙')
+      await tab.getByTestId('item-cake').click()
+      await snap('纪念物分组')
       await checkWidth()
       await closeSheet()
-      await tab.getByTestId('room-echo').waitFor()
+      if (width === 390) {
+        const press = (name) => tab.getByRole('button', { name, exact: true }).click()
+        places.push(life[1])
+        for (const name of ['海边', '商场']) {
+          await press('场景')
+          await press(name)
+          await waitForRoom(tab)
+          places.push(await tab.screenshot({ path: 'docs/preview/' + name + '.png' }))
+        }
+      }
     }
     await tab.close()
   }
   await montage(panels.slice(0, 3), '手机预览')
-  await montage(life, '平行生活预览')
+  await montage(life, '物品墙预览')
+  await montage(places, '物品墙与场景')
   await montage(rooms, '小屋日夜')
   await montage(daily, '两个人的日常')
   await montage(plans, '作息与试演')

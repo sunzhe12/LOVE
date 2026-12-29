@@ -625,17 +625,7 @@ nav i {
   font-size: 23px;
   color: var(--accent);
 }
-.local-note {
-  grid-column: 1/-1;
-  color: var(--muted);
-  font-size: 13px;
-  justify-self: center;
-  padding: 6px;
-}
-.local-note svg {
-  width: 16px;
-  height: 16px;
-}
+
 .empty {
   display: flex;
   flex-direction: column;
@@ -722,10 +712,9 @@ nav i {
     opacity: 0.5;
   }
 }
-.choices,
-.mood-grid {
+.choices {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
 .choices button,
@@ -743,6 +732,7 @@ nav i {
   height: 26px;
 }
 .mood-grid {
+  display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 8px;
 }
@@ -1200,9 +1190,7 @@ nav i {
   .reminders {
     order: 5;
   }
-  .local-note {
-    order: 7;
-  }
+
   .mood-line {
     min-height: 73px;
     padding: 12px 0;

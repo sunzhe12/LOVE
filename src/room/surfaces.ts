@@ -69,14 +69,14 @@ export function lampHalos(parent: T.Group) {
   }
 }
 
-export function groundShade(parent: T.Group) {
+export function groundShade(parent: T.Group, walls = true) {
   const map = canvasTexture(640, 640, (c) => {
     // Silhouette of both walls projected behind the plinth.
     c.translate(320, 320)
     c.shadowColor = '#332b2a2b'
     c.shadowBlur = 9
-    c.shadowOffsetX = -65
-    c.shadowOffsetY = 116
+    c.shadowOffsetX = walls ? -65 : -15
+    c.shadowOffsetY = walls ? 116 : 19
     c.fillStyle = '#262321'
     c.fillRect(-124, -124, 248, 248)
     c.shadowBlur = 21

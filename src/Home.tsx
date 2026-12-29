@@ -8,7 +8,6 @@ import {
   Heart,
   HeartHandshake,
   ListChecks,
-  MessageCircle,
   PencilLine,
   Plus,
   Smile,
@@ -20,7 +19,7 @@ import {
 } from 'lucide-react'
 import { useApp, useTask, type Screen, type Panel } from './lib/store'
 import { diff, iso, md, moods, relative, stamp, time, type Entry } from './lib/model'
-import { Parallel, Mini } from './Life'
+import { Mini } from './Life'
 import { trial } from './lib/entry'
 import { personalImage } from './lib/personalImage'
 import { phaseCopy } from './lib/cycle'
@@ -406,7 +405,6 @@ export function Home() {
         )}
       </section>
       <div className="aside">
-        <Parallel />
         <TodayMood />
         <section className="card reminders">
           <Head action={<More click={() => open('dates')} />}>纪念日</Head>
@@ -417,40 +415,25 @@ export function Home() {
           )}
         </section>
       </div>
-      {!session && !trial && (
-        <button className="local-note" onClick={() => open('pair')}>
-          <HeartHandshake />
-          {session ? '邀请另一半加入双人空间' : '本机空间 · 邀请另一半'}
-          <ChevronRight />
-        </button>
-      )}
     </div>
   )
 }
 export function RecordMenu() {
-  const { open, navigate, cycleEnabled } = useApp()
+  const { open } = useApp()
   const items = [
-    ['upload', '照片', Camera],
-    ['mood', '心情', Smile],
-    ['date', '纪念日', CalendarDays],
+    ['upload', '拍照', Camera],
     ['wish', '心愿', ListChecks],
-    ['cycle', '生理期', Droplet],
+    ['date', '纪念日', CalendarDays],
     ['writer', 'AI 灵感', Sparkles],
   ] as const
   return (
     <div className="choices">
-      {items
-        .filter(([key]) => key !== 'cycle' || cycleEnabled)
-        .map(([key, title, Icon]) => (
-          <button key={key} onClick={() => open(key)}>
-            <Icon />
-            {title}
-          </button>
-        ))}
-      <button onClick={() => navigate('chat')}>
-        <MessageCircle />
-        发消息
-      </button>
+      {items.map(([key, title, Icon]) => (
+        <button key={key} onClick={() => open(key)}>
+          <Icon />
+          {title}
+        </button>
+      ))}
     </div>
   )
 }

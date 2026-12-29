@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Camera, ImagePlus, Images, RotateCcw, Trash2 } from 'lucide-react'
-import { actions, stamp, uid, type Action, type Entry } from './lib/model'
+import { actions, stamp, uid, type Souvenir, type Action, type Entry } from './lib/model'
+import { artFor, souvenirs, souvenirFor } from './lib/memory'
 import { RequestError, useApp, type Screen } from './lib/store'
 import { matchPhoto, type PhotoMatch } from './vision'
 import { compressPhoto, formatSize } from './lib/uploadImage'
@@ -16,11 +17,12 @@ import {
 } from './lib/uploadDraft'
 import './upload.css'
 
-function initial(item: Entry<'photo'> | undefined, today: string): UploadDraft {
+function initial(item: Entry<'photo'> | undefined, today: string, suggested?: Souvenir): UploadDraft {
   return {
     id: item?.id ?? (typeof globalThis.crypto?.getRandomValues === 'function' ? uid() : ''),
     createdAt: item ? stamp(item) : Date.now(),
     ifSeq: item?.seq,
+    souvenir: item ? item.data.souvenir : suggested,
     image: item?.data.image || '',
     text: item?.data.text || '',
     date: item?.data.date || today,
@@ -36,10 +38,10 @@ export function Upload(screen: Screen) {
   return <Editor key={JSON.stringify(scope)} scope={scope} {...screen} />
 }
 
-function Editor({ scope, id, returnToEcho }: Screen & { scope: DraftScope }) {
-  const { save, session, photos, today, navigate, notify, returnWithPhoto } = useApp()
+function Editor({ scope, id, returnToEcho, souvenir }: Screen & { scope: DraftScope }) {
+  const { save, session, photos, today, navigate, notify, returnWithPhoto, canChooseSouvenir } = useApp()
   const item = photos.find((p) => p.id === id)
-  const [draft, setDraft] = useState(() => initial(item, today))
+  const [draft, setDraft] = useState(() => initial(item, today, canChooseSouvenir ? souvenir : undefined))
   const [ready, setReady] = useState(false)
   const [cache, setCache] = useState<'none' | 'saving' | 'saved' | 'failed'>('none')
   const [stage, setStage] = useState<'reading' | 'sending' | 'discarding' | ''>('')
@@ -60,6 +62,12 @@ function Editor({ scope, id, returnToEcho }: Screen & { scope: DraftScope }) {
       ? '拍摄日期应在 1900 年 1 月 1 日至今天之间'
       : ''
   const action = attempt?.action || manual || match?.action
+  const automatic = souvenirFor({
+    text,
+    action: action || 'photo',
+    label: attempt?.label || (!manual && match?.label) || '',
+  })
+  const selected = (canChooseSouvenir && draft.souvenir) || automatic
   const busy = !!stage
   const savedEarlier = !id && !attempt && photos.some((p) => p.id === draft.id)
   const missing = !!id && !item
@@ -72,6 +80,7 @@ function Editor({ scope, id, returnToEcho }: Screen & { scope: DraftScope }) {
     item.data.text === text.trim() &&
     item.data.action === attempt.action &&
     item.data.label === attempt.label &&
+    item.data.souvenir === draft.souvenir &&
     item.data.date === date
 
   function cancelPending() {
@@ -93,6 +102,14 @@ function Editor({ scope, id, returnToEcho }: Screen & { scope: DraftScope }) {
     }
   }
 
+  function flush() {
+    const next = pending.current
+    if (!next) return
+    cancelPending()
+    if (alive.current) void persist(next)
+    else void keepDraft(scope, next, session?.token).catch(() => {})
+  }
+
   useEffect(() => {
     alive.current = true
     readDraft(scope)
@@ -104,13 +121,6 @@ function Editor({ scope, id, returnToEcho }: Screen & { scope: DraftScope }) {
       })
       .catch(() => setCache('failed'))
       .finally(() => setReady(true))
-    function flush() {
-      if (!pending.current) return
-      const next = pending.current
-      cancelPending()
-      if (alive.current) void persist(next)
-      else void keepDraft(scope, next, session?.token).catch(() => {})
-    }
     const onHidden = () => {
       if (document.hidden) flush()
     }
@@ -219,7 +229,7 @@ function Editor({ scope, id, returnToEcho }: Screen & { scope: DraftScope }) {
     setStage('discarding')
     try {
       await forgetDraft(scope, draft.id)
-      const original = initial(item, today)
+      const original = initial(item, today, canChooseSouvenir ? souvenir : undefined)
       setDraft(original)
       if (original.image !== image || original.text !== text || original.manual !== manual)
         setMatch(undefined)
@@ -245,6 +255,7 @@ function Editor({ scope, id, returnToEcho }: Screen & { scope: DraftScope }) {
     const label = attempt?.label || (manual ? '手动选择' : match?.source + ' · ' + match?.label)
     const next = {
       ...draft,
+      souvenir: canChooseSouvenir ? draft.souvenir : undefined,
       ...(savedEarlier ? { id: uid(), createdAt: Date.now() } : {}),
       attempt: { action, label, room, marker: uid() },
     }
@@ -273,7 +284,11 @@ function Editor({ scope, id, returnToEcho }: Screen & { scope: DraftScope }) {
       if (!alive.current) return
       if (returnToEcho) returnWithPhoto(photoId)
       else navigate(room ? 'room' : 'album', photoId)
-      notify(cleared ? '已存入相册 · ' + actions[action] : '已存入相册，但本机草稿未能清除')
+      notify(
+        cleared
+          ? '已存入相册 · 物品墙收录了' + souvenirs[souvenirFor(payload.data)]
+          : '已存入相册，但本机草稿未能清除',
+      )
     } catch (e) {
       const reason = e instanceof Error ? e.message : '请稍后再试'
       setError((session && !(e instanceof RequestError) ? '暂未确认送达。' : '保存未完成。') + reason)
@@ -335,6 +350,7 @@ function Editor({ scope, id, returnToEcho }: Screen & { scope: DraftScope }) {
         disabled={busy}
         placeholder="写下照片里的故事…"
         value={text}
+        onBlur={flush}
         onChange={(e) => update({ text: e.target.value }, true)}
       />
       <div className="upload-options">
@@ -367,6 +383,29 @@ function Editor({ scope, id, returnToEcho }: Screen & { scope: DraftScope }) {
           </select>
         </label>
       </div>
+      {image && (
+        <label className="souvenir-choice">
+          <img src={artFor(selected)} alt="" />
+          <span>物品墙</span>
+          {canChooseSouvenir ? (
+            <select
+              value={draft.souvenir || ''}
+              aria-label="纪念物"
+              disabled={busy || missing}
+              onChange={(e) => update({ souvenir: (e.target.value || undefined) as Souvenir | undefined })}
+            >
+              <option value="">自动 · {souvenirs[automatic]}</option>
+              {Object.entries(souvenirs).map(([key, name]) => (
+                <option value={key} key={key}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <small>自动 · {souvenirs[automatic]}</small>
+          )}
+        </label>
+      )}
       {dateError && (
         <small id="upload-date-error" className="upload-caution" role="alert">
           {dateError}

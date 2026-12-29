@@ -38,13 +38,19 @@ try {
     '触屏横屏时首页封面在快捷入口上方',
   )
   await p.setViewportSize({ width: 320, height: 568 })
+  assert.equal(await p.getByText('平行生活').count(), 0)
+  assert.equal(await p.locator('.local-note').count(), 0)
   await tap('记录')
+  assert.deepEqual(await p.locator('.choices button').allTextContents(), [
+    '拍照',
+    '心愿',
+    '纪念日',
+    'AI 灵感',
+  ])
   for (const [entry, title] of [
-    ['照片', '记录照片'],
-    ['心情', '分享心情'],
+    ['拍照', '记录照片'],
     ['纪念日', '添加纪念日'],
     ['心愿', '添加心愿'],
-    ['生理期', '生理期'],
     ['AI 灵感', 'AI 灵感'],
   ]) {
     await p.getByRole('dialog').getByRole('button', { name: entry, exact: true }).tap()
@@ -53,7 +59,8 @@ try {
     await tap('返回')
     await panel('记录这一刻')
   }
-  await tap('发消息')
+  await tap('关闭')
+  await tab('聊天')
   await p.getByLabel('聊天内容').fill('https://example.org/' + 'a'.repeat(320))
   await tap('发送')
   await p.locator('.mine .bubble').last().filter({ hasText: 'example.org' }).waitFor()

@@ -167,85 +167,156 @@ test('ifSeq 对照记录自身的有效版本，过期编辑和删除均不会�
   await api('record', { ...remove(item), ifSeq: updated.seq }, first.token)
   await api('record', { ...item, ifSeq: updated.seq }, first.token, 409)
   await api('record', { ...item, ifSeq: 0 }, first.token, 409)
-  const voting = habit(first, 'walk', 'tea', 'yes')
-  const vote = await api('record', { ...voting, ifSeq: 0 }, first.token)
-  await api('record', { ...remove(voting), ifSeq: vote.seq }, first.token)
-  await api('record', { ...voting, ifSeq: 0 }, first.token)
 })
 
-const emptyPins = { table: 0, shelf: 0, wall: 0 }
-
-test('移动摆设只写一次请求，同一事务依次释放原位和替换目标，留空的自动摆放也有版本', async (t) => {
+test('照片可选纪念物随照片共享，作者可以改选、恢复自动，修改保留已收到的真实回应', async (t) => {
   const { api, first, second, other } = await album(t)
-  await api('record', pin('wall', 'outside'), other.token)
-  const source = await api('record', pin('table', 'a'), first.token)
-  const destination = await api('record', pin('shelf', 'b'), second.token)
-  const automatic = await api('record', pin('wall', ''), first.token)
-  const expectedPins = { table: source.seq, shelf: destination.seq, wall: automatic.seq }
-  const move = { ...pin('shelf', 'a'), ifSeq: destination.seq, expectedPins }
-  await api('record', { ...move, expectedPins: { ...expectedPins, wall: 0 } }, second.token, 409)
-  await api('record', { ...move, ifSeq: 0 }, second.token, 409)
-  const moved = await api('record', move, second.token)
-  assert.equal(moved.seq, automatic.seq + 2)
-  assert.deepEqual(moved.data, move.data)
-  assert.equal(moved.memberId, second.memberId)
-  const { records } = await api('sync?after=' + automatic.seq, undefined, first.token)
-  assert.equal(records.length, 2)
-  assert.equal(records[0].id, source.id)
-  assert.equal(records[0].seq, automatic.seq + 1)
-  assert.equal(records[0].deleted, true)
-  assert.deepEqual(records[0].data, {})
-  assert.deepEqual(records[1], moved)
-  await api('record', move, first.token, 409)
-  await api(
-    'record',
-    { ...pin('table', 'b'), ifSeq: 0, expectedPins: { table: 0, shelf: moved.seq, wall: automatic.seq } },
-    first.token,
+  const start = await api('sync', undefined, second.token)
+  assert.equal(start.memoryWall, true)
+  assert.equal(start.records.length, 3)
+  assert.ok(start.records.every((row) => !Object.hasOwn(row.data, 'souvenir')))
+  const response = await api('record', echo('replyA', 'a', 'b'), second.token)
+  let previous = start.records[0]
+  for (const souvenir of [
+    'shell',
+    'bag',
+    'cake',
+    'case',
+    'heart',
+    'camera',
+    'vinyl',
+    'moon',
+    'paw',
+    'flower',
+  ]) {
+    const edit = { ...photo('a'), data: { ...examples.photo, souvenir }, ifSeq: previous.seq }
+    await api('record', edit, second.token, 403)
+    const saved = await api('record', edit, first.token)
+    assert.equal(saved.data.souvenir, souvenir)
+    assert.equal(saved.memberId, first.memberId)
+    await api('record', edit, first.token, 409)
+    previous = saved
+  }
+  const partner = await api('sync?after=' + start.cursor, undefined, second.token)
+  assert.deepEqual(partner.records, [response, previous])
+  assert.deepEqual((await api('sync?after=' + partner.cursor, undefined, second.token)).records, [])
+  const automatic = await api('record', { ...photo('a'), ifSeq: previous.seq }, first.token)
+  assert.deepEqual(automatic.data, examples.photo)
+  assert.deepEqual((await api('sync?after=' + partner.cursor, undefined, second.token)).records, [
+    automatic,
+  ])
+  assert.deepEqual(
+    (await api('sync', undefined, other.token)).records.map((r) => r.id),
+    ['outside'],
   )
 })
 
-test('摆设原位已替换、目标已更换或原位已撤回时，旧快照不能移动或删除摆设', async (t) => {
-  const { api, first, second } = await album(t)
-  const initial = await api('record', pin('table', 'a'), first.token)
-  const move = { ...pin('wall', 'a'), expectedPins: { ...emptyPins, table: initial.seq } }
-  await api('record', pin('table', 'c'), second.token)
-  assert.equal((await api('record', move, first.token, 409)).code, 'CONFLICT')
-  const source = await api('record', pin('table', 'a'), second.token)
-  const snapshot = { ...emptyPins, table: source.seq }
-  const target = await api('record', pin('wall', 'b'), second.token)
-  await api('record', { ...move, expectedPins: snapshot }, first.token, 409)
-  await api('record', { ...remove(target), expectedPins: snapshot }, first.token, 409)
-  const deleted = await api('record', remove(source), second.token)
-  await api('record', { ...move, expectedPins: { ...snapshot, wall: target.seq } }, first.token, 409)
-  assert.deepEqual((await api('sync?after=' + source.seq, undefined, second.token)).records, [
-    target,
-    deleted,
-  ])
+test('只接受指定的纪念物，标识纳入照片重试判断，拒绝错填、空串与未知类型', async (t) => {
+  const { api, first } = await setup(t)
+  const upload = { ...photo('shell'), createOnly: true, data: { ...examples.photo, souvenir: 'shell' } }
+  for (const bad of ['', 'auto', 'sea', 'Shell', null, 0, ['shell'], { name: 'shell' }]) {
+    await api('record', { ...upload, data: { ...examples.photo, souvenir: bad } }, first.token, 400)
+  }
+  await api(
+    'record',
+    { id: 'msg', kind: 'message', data: { text: '合照', souvenir: 'shell' } },
+    first.token,
+    400,
+  )
+  const original = await api('record', upload, first.token)
+  assert.equal(original.seq, 1)
+  assert.deepEqual(await api('record', upload, first.token), original)
+  await api('record', { ...upload, data: { ...examples.photo, souvenir: 'bag' } }, first.token, 409)
+  await api('record', { ...upload, data: examples.photo }, first.token, 409)
+  assert.deepEqual((await api('sync', undefined, first.token)).records, [original])
 })
 
-test('移动摆设写目标失败时原位、游标与配额一起回滚', () => {
+test('拒绝写入、撤回旧习惯和摆放，也不再接受摆放版本', async (t) => {
+  const { api, first, second } = await album(t)
+  const oldVote = habit(first, 'walk', 'tea', 'yes')
+  const oldPin = pin('table', 'a')
+  const before = await api('sync', undefined, second.token)
+  for (const request of [
+    oldPin,
+    oldVote,
+    remove(oldPin),
+    remove(oldVote),
+    { ...photo('a'), expectedPins: { table: 0, shelf: 0, wall: 0 } },
+    { ...echo('reply', 'b'), expectedPins: null },
+    { ...remove(photo('a')), expectedPins: {} },
+  ]) {
+    assert.equal((await api('record', request, first.token, 400)).code, 'INVALID_INPUT')
+  }
+  assert.deepEqual(await api('sync', undefined, second.token), before)
+})
+
+test('旧库中的习惯和摆放对双方隐藏，不妨碍照片关联和分页，删图后释放旧引用', () => {
   const s = new Store(':memory:')
   try {
-    const a = s.authenticate('Bearer ' + s.create('甲').token)
-    const room = () => s.db.prepare('SELECT cursor,capacityUsed,recordCount FROM rooms').get()
-    s.save(a, photo('a'))
-    const source = s.save(a, pin('table', 'a'))
-    const before = room()
-    const original = s.sync(a, '0')
-    const move = { ...pin('shelf', 'a'), expectedPins: { ...emptyPins, table: source.seq } }
-    s.db.exec(`CREATE TRIGGER block BEFORE INSERT ON records WHEN NEW.id='pin_shelf'
-               BEGIN SELECT RAISE(ABORT,'move rollback'); END`)
-    assert.throws(() => s.save(a, move), /move rollback/)
-    assert.deepEqual(room(), before)
-    assert.deepEqual(s.sync(a, '0'), original)
-    s.db.exec('DROP TRIGGER block')
-    s.save(a, move)
-    assert.equal(room().cursor, before.cursor + 2)
-    assert.equal(room().recordCount, before.recordCount + 1)
-    const bytes = s
-      .sync(a, '0')
-      .records.reduce((total, r) => total + Buffer.byteLength(JSON.stringify(r.data)), 0)
-    assert.equal(room().capacityUsed, bytes)
+    const first = s.create('甲')
+    const second = s.join('乙', first.invite)
+    const a = s.authenticate('Bearer ' + first.token)
+    const b = s.authenticate('Bearer ' + second.token)
+    const original = s.save(a, photo('a'))
+    // 模拟升级前的数据，不向当前客户端开放任何旧接口。
+    function legacy({ id, kind, data }) {
+      const json = JSON.stringify(data)
+      const bytes = Buffer.byteLength(json)
+      const { seq } = s.db
+        .prepare(
+          'UPDATE rooms SET cursor=cursor+1,capacityUsed=capacityUsed+?,recordCount=recordCount+1 WHERE id=? RETURNING cursor AS seq',
+        )
+        .get(bytes, a.roomId)
+      s.db
+        .prepare(
+          'INSERT INTO records(roomId,id,kind,memberId,updatedAt,deleted,seq,data,size) VALUES (?,?,?,?,?,0,?,?,?)',
+        )
+        .run(a.roomId, id, kind, a.id, Date.now(), seq, json, bytes)
+    }
+    const oldPin = pin('table', 'a')
+    const oldVote = habit(first, 'walk', 'tea', 'yes')
+    legacy(oldPin)
+    legacy(oldVote)
+    const stored = () =>
+      s.db.prepare("SELECT id,deleted,data FROM records WHERE kind IN ('pin','habit') ORDER BY id").all()
+    const preserved = stored()
+    for (const member of [a, b]) {
+      const state = s.sync(member, '0')
+      assert.deepEqual(state.records, [original])
+      assert.deepEqual(s.sync(member, String(original.seq)).records, [])
+      for (const request of [oldPin, oldVote, remove(oldPin), remove(oldVote)])
+        assert.throws(() => s.save(member, request), { code: 'INVALID_INPUT' })
+    }
+    assert.deepEqual(stored(), preserved)
+    const reply = s.save(b, echo('reply', 'a'))
+    const messages = Array.from({ length: 99 }, (_, i) =>
+      s.save(a, { id: 'm' + i, kind: 'message', data: examples.message }),
+    )
+    const page = s.sync(b, '0')
+    assert.equal(page.hasMore, true)
+    assert.deepEqual(page.records, [original, reply, ...messages.slice(0, 98)])
+    const last = s.sync(a, String(page.cursor))
+    assert.deepEqual(last.records, [messages.at(-1)])
+    assert.equal(last.hasMore, false)
+    const removed = s.save(a, remove(photo('a')))
+    const changes = s.sync(b, String(last.cursor))
+    assert.deepEqual(
+      changes.records.map((r) => r.id),
+      [reply.id, original.id],
+    )
+    assert.ok(changes.records.every((r) => r.deleted))
+    assert.equal(changes.cursor, removed.seq)
+    const [vote, pinned] = stored()
+    assert.deepEqual(vote, preserved[0])
+    assert.equal(pinned.deleted, 1)
+    assert.equal(pinned.data, '{}')
+    const room = s.db.prepare('SELECT recordCount,capacityUsed FROM rooms').get()
+    const actual = s.db
+      .prepare(
+        'SELECT count(*) AS recordCount, sum(length(cast(data AS blob))) AS capacityUsed FROM records',
+      )
+      .get()
+    assert.deepEqual(room, actual)
   } finally {
     s.close()
   }
@@ -254,20 +325,13 @@ test('移动摆设写目标失败时原位、游标与配额一起回滚', () =>
 test('版本字段必须完整且为非负安全整数，拒绝错误的类型和组合', async (t) => {
   const { api, first } = await setup(t)
   const image = photo('p')
-  const item = pin('wall', '')
+  const item = { kind: 'message', id: 'text', data: examples.message }
   for (const invalid of [
     { ...image, createOnly: false },
     { ...image, createOnly: true, ifSeq: 0 },
     { ...remove(image), createOnly: true },
     { ...item, createOnly: true },
-    { ...image, expectedPins: emptyPins },
-    { ...item, expectedPins: { table: 0, wall: 0 } },
-    { ...item, expectedPins: { ...emptyPins, unknown: 0 } },
-    { ...item, expectedPins: null },
-    ...[-1, 0.25, '1', null, Number.MAX_SAFE_INTEGER + 1].flatMap((version) => [
-      { ...item, expectedPins: { ...emptyPins, table: version } },
-      { ...image, ifSeq: version },
-    ]),
+    ...[-1, 0.25, '1', null, Number.MAX_SAFE_INTEGER + 1].map((ifSeq) => ({ ...image, ifSeq })),
   ]) {
     assert.equal((await api('record', invalid, first.token, 400)).code, 'INVALID_INPUT')
   }
@@ -314,69 +378,10 @@ test('每张照片只有一条有效回应，只有作者能编辑和撤回，�
   await api('record', duplicate, first.token)
 })
 
-test('每个动作每位成员独立表态，拒绝冒名代选、代删、抢占和更换动作', async (t) => {
-  const { api, first } = await setup(t)
-  const second = await api('join', { name: '乙', invite: first.invite })
-  const mine = habit(first, 'walk', 'tea', 'yes')
-  const theirs = habit(second, 'walk', 'flower', 'yes')
-  await api('record', theirs, first.token, 403)
-  await api('record', photo(theirs.id), first.token, 400)
-  await api('record', { ...mine, id: 'random' }, first.token, 400)
-  for (const data of [{ action: 'hug' }, { action: 'run' }, { state: true }, { gift: 'cloud' }]) {
-    await api('record', { ...mine, data: { ...mine.data, ...data } }, first.token, 400)
-  }
-  for (const action of ['hug', 'dance', 'picnic', 'walk', 'photo', 'rest']) {
-    await api('record', habit(first, action, 'tea', 'yes'), first.token)
-  }
-  await api('record', theirs, second.token)
-  await api('record', remove(theirs), first.token, 403)
-  const all = await api('sync', undefined, first.token)
-  assert.equal(all.records.length, 7)
-  assert.deepEqual(
-    all.records.filter((r) => r.data.action === 'walk').map((r) => r.data),
-    [mine.data, theirs.data],
-  )
-  const no = habit(second, 'walk', 'tea', 'no')
-  await api('record', no, second.token)
-  assert.deepEqual((await api('sync?after=7', undefined, first.token)).records[0].data, no.data)
-  await api('record', remove(no), second.token)
-  const yes = habit(second, 'walk', 'tea', 'yes')
-  await api('record', yes, second.token)
-  const updated = await api('sync?after=8', undefined, first.token)
-  assert.equal(updated.records.length, 1)
-  assert.equal(updated.records[0].memberId, second.memberId)
-  assert.deepEqual(updated.records[0].data, yes.data)
-})
-
-test('三个固定位置双方可改，允许恢复自动，同一张照片不能占据两个位置', async (t) => {
-  const { api, first, second } = await album(t)
-  const table = pin('table', 'b')
-  await api('record', photo(table.id), first.token, 400)
-  await api('record', pin('desk', 'b'), first.token, 400)
-  await api('record', { ...table, id: 'pin_wall' }, first.token, 400)
-  await api('record', pin('table', null), first.token, 400)
-  await api('record', pin('table', 'outside'), first.token, 404)
-  await api('record', table, first.token)
-  const duplicate = await api('record', pin('wall', 'b'), second.token, 409)
-  assert.match(duplicate.error, /已固定在其他位置/)
-  await api('record', pin('table', ''), second.token)
-  await api('record', pin('wall', 'b'), second.token)
-  await api('record', pin('shelf', 'a'), first.token)
-  await api('record', remove(pin('wall', 'b')), first.token)
-  await api('record', pin('wall', 'c'), first.token)
-  const pins = (await api('sync?after=3', undefined, second.token)).records
-  assert.deepEqual(
-    pins.map((r) => r.data),
-    [pin('table', '').data, pin('shelf', 'a').data, pin('wall', 'c').data],
-  )
-})
-
-test('删除原图同步移除回应和固定，其他回应仅去掉附图，每次关联变化独立递增', async (t) => {
+test('删除原图同步移除回应，其他回应仅去掉附图，每次关联变化独立递增', async (t) => {
   const { api, first, second, other } = await album(t)
   await api('record', photo('a'), other.token)
-  await api('record', pin('table', 'a'), other.token)
   const otherBefore = await api('sync', undefined, other.token)
-  await api('record', pin('table', 'a'), second.token)
   await api('record', echo('replyA', 'a', 'b'), second.token)
   for (const id of ['b', 'c']) {
     const reply = echo('reply' + id, id, 'a')
@@ -391,11 +396,11 @@ test('删除原图同步移除回应和固定，其他回应仅去掉附图，�
   const { records } = await api('sync?after=' + cursor, undefined, second.token)
   assert.deepEqual(
     records.map((r) => r.seq),
-    [1, 2, 3, 4, 5].map((n) => cursor + n),
+    [1, 2, 3, 4].map((n) => cursor + n),
   )
   assert.deepEqual(records.at(-1), result)
   const rows = Object.fromEntries(records.map((r) => [r.id, r]))
-  for (const id of ['pin_table', 'replyA', 'a']) {
+  for (const id of ['replyA', 'a']) {
     assert.equal(rows[id].deleted, true)
     assert.deepEqual(rows[id].data, {})
   }
@@ -406,13 +411,11 @@ test('删除原图同步移除回应和固定，其他回应仅去掉附图，�
     assert.deepEqual(reply.data, { ...echo(reply.id, id).data, text: '我们去过' + id })
   }
   assert.deepEqual(await api('sync', undefined, other.token), otherBefore)
-  await api('record', pin('table', 'a'), first.token, 404)
   await api('record', echo('retry', 'a'), second.token, 404)
   await api('record', echo('replyb', 'b', 'a'), first.token, 404)
-  await api('record', pin('table', 'c'), first.token)
 })
 
-test('关联清理失败整笔回滚，成功后配额按实际数据计算，复用固定标识不新增条数', () => {
+test('关联清理失败整笔回滚，成功后按实际数据计算配额和条数', () => {
   const s = new Store(':memory:')
   try {
     const first = s.create('甲')
@@ -422,7 +425,6 @@ test('关联清理失败整笔回滚，成功后配额按实际数据计算，�
     const room = () => s.db.prepare('SELECT cursor,capacityUsed,recordCount FROM rooms').get()
     s.save(a, photo('a'))
     s.save(b, photo('b'))
-    s.save(a, pin('table', 'a'))
     s.save(b, echo('replyA', 'a'))
     s.save(a, echo('replyB', 'b', 'a'))
     const before = room()
@@ -435,13 +437,12 @@ test('关联清理失败整笔回滚，成功后配额按实际数据计算，�
     s.db.exec('DROP TRIGGER block')
     s.save(a, remove(photo('a')))
     assert.ok(room().capacityUsed < before.capacityUsed)
-    s.save(b, pin('table', 'b'))
     const bytes = s
       .sync(a, '0')
       .records.reduce((total, r) => total + Buffer.byteLength(JSON.stringify(r.data)), 0)
     assert.equal(room().capacityUsed, bytes)
     assert.equal(room().recordCount, before.recordCount)
-    assert.equal(room().cursor, before.cursor + 5)
+    assert.equal(room().cursor, before.cursor + 3)
   } finally {
     s.close()
   }
@@ -453,7 +454,7 @@ test('旧版自定义标识恰好与固定位置相同，保留原数据和编�
     const a = s.authenticate('Bearer ' + s.create('甲').token)
     s.save(a, { kind: 'message', id: 'legacy', data: examples.message })
     s.db.exec("UPDATE records SET id='pin_wall' WHERE id='legacy'")
-    assert.throws(() => s.save(a, pin('wall', '')), { code: 'CONFLICT' })
+    assert.throws(() => s.save(a, pin('wall', '')), { code: 'INVALID_INPUT' })
     assert.deepEqual(s.sync(a, '0').records[0].data, examples.message)
     const edit = { kind: 'message', id: 'pin_wall', data: { text: '晚上见' } }
     s.save(a, edit)

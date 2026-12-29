@@ -310,9 +310,7 @@ button {
     padding-inline: 10px;
     gap: 6px;
   }
-  .actions.habit-tabs button {
-    gap: 3px;
-  }
+
   .chat-box .compose .icon {
     width: 40px;
   }
@@ -324,42 +322,6 @@ button {
   }
 }
 
-.recent-views {
-  display: flex;
-  gap: 8px;
-  overflow: auto;
-  scroll-snap-type: x proximity;
-  max-width: 100%;
-  min-width: 0;
-  scrollbar-width: thin;
-}
-.recent-views button {
-  position: relative;
-  flex: none;
-  scroll-snap-align: start;
-  width: 48px;
-  height: 48px;
-  padding: 2px;
-  border: 2px solid transparent;
-  border-radius: 14px;
-}
-.recent-views button[aria-pressed='true'] {
-  border-color: var(--warm);
-}
-.recent-views img {
-  width: 100%;
-  height: 100%;
-  border-radius: 10px;
-}
-.recent-views svg {
-  position: absolute;
-  right: 0;
-  bottom: 1px;
-  width: 16px;
-  height: 16px;
-  stroke: white;
-  color: var(--accent);
-}
 @media (prefers-contrast: more) {
   :root {
     --muted: #434141;

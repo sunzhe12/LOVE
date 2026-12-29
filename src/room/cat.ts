@@ -32,10 +32,28 @@ const trail = new T.CatmullRomCurve3(
     [0.19, -1.794],
   ].map(([x, z]) => new T.Vector3(x, 0, z)),
 )
+// A second path keeps the cat on the dry sand and clear of the shop windows.
+// It shares pose stops with the home trail, but uses its own length for the gait.
+const promenade = new T.CatmullRomCurve3(
+  [
+    [0.51, 2.65],
+    [1.52, 2.51],
+    [2.46, 2.03],
+    [2.68, 1.29],
+    [2.52, 0.56],
+    [1.91, -0.21],
+    [1.22, -0.254],
+    [0.43, -0.25],
+    [-0.37, -0.17],
+    [-1.05, 0.41],
+    [-1.13, 0.92],
+  ].map(([x, z]) => new T.Vector3(x, 0, z)),
+)
 const segments = 24
 trail.arcLengthDivisions = (trail.points.length - 1) * segments
 const stations = trail.getLengths()
 const length = trail.getLength()
+const promenadeScale = promenade.getLength() / length
 const rug = stations[segments],
   corner = stations[2 * segments],
   edge = stations[3 * segments],
@@ -230,6 +248,7 @@ function poseCat(
   moving: number,
   looking: number,
   alert: number,
+  flatGround: boolean,
 ) {
   const {
     root,
@@ -314,9 +333,12 @@ function poseCat(
       grooming * 0.083 +
       0.036 * sleep
     const x = side * 0.079
-    const floor =
-      floorHeight(root.position.x + c * x + s * (z + stride), root.position.z - s * x + c * (z + stride)) -
-      root.position.y
+    const floor = flatGround
+      ? 0
+      : floorHeight(
+          root.position.x + c * x + s * (z + stride),
+          root.position.z - s * x + c * (z + stride),
+        ) - root.position.y
     foot.position.set(x, 0.04 + raise + floor, z + stride)
     foot.rotation.x = -0.24 * moving * lift - grooming * 0.825
     // Solve equal-length thigh and shin against the planted paw. Front and rear
@@ -368,10 +390,12 @@ export function houseCat(parent: T.Group, shade: Shadow) {
   let summoned = false,
     attention = 0
   const turn = (a: number, b: number) => Math.atan2(sin(b - a), cos(b - a))
-  function update(dt: number, daily?: Daily) {
+  function update(dt: number, daily?: Daily, outing = false) {
+    const route = outing ? promenade : trail
+    const gaitScale = outing ? promenadeScale : 1
     t += dt
     attention = Math.max(0, attention - dt)
-    const narrow = d > edge && d < passage
+    const narrow = !outing && d > edge && d < passage
     if (summoned && !dt) {
       // Reduced-motion mode only draws on change. Give a deliberate, still
       // greeting rather than requiring another animation frame to arrive.
@@ -403,8 +427,8 @@ export function houseCat(parent: T.Group, shade: Shadow) {
     const delta = target - d
     const resting = Math.abs(delta) < 0.001
     const direction = delta < 0 ? -1 : 1
-    const aim = trail.getPointAt(clamp((d + direction * 0.018) / length, 0, 1), tangent)
-    trail.getPointAt(d / length, root.position)
+    const aim = route.getPointAt(clamp((d + direction * 0.018) / length, 0, 1), tangent)
+    route.getPointAt(d / length, root.position)
     const look = resting
       ? d === length
         ? -1.86
@@ -437,13 +461,13 @@ export function houseCat(parent: T.Group, shade: Shadow) {
     const planted = resting && Math.abs(rotation) < 0.5
     poseMix = clamp(poseMix + dt * (planted ? 2.15 : -3.8), 0, 1)
     progress = T.MathUtils.damp(progress, Math.min(1, speed / 0.63 + Math.abs(rotation) * 0.46), 10, dt)
-    step = (step + stride / 0.4 + Math.abs(adjusting) * 0.39) % 1
+    step = (step + (stride * gaitScale) / 0.4 + Math.abs(adjusting) * 0.39) % 1
     const { x, z } = root.position
-    root.position.y = floorHeight(x, z)
+    root.position.y = outing ? 0.037 : floorHeight(x, z)
     const watching = turn(yaw, 0.79)
     const alert = attention > 0 ? Math.min(1, attention * 2) : 0
     const gaze = clamp(watching, -0.67, 0.67) * (alert || 0.33)
-    poseCat(cat, t, pose, smoothstep(poseMix, 0, 1), step, progress, gaze, alert)
+    poseCat(cat, t, pose, smoothstep(poseMix, 0, 1), step, progress, gaze, alert, outing)
   }
   update(0)
   return {

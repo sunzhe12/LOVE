@@ -1,3 +1,4 @@
+import { seaside, shopping } from '../lib/memory.ts'
 export interface PhotoMatch {
   action: 'hug' | 'dance' | 'picnic' | 'walk' | 'photo' | 'rest'
   label: string
@@ -11,7 +12,9 @@ const captions: [RegExp, Action, string][] = [
   [/跳舞|起舞|共舞|舞会|💃|🕺|\bdanc(?:e|ing)\b/i, 'dance', '跳舞'],
   [/睡觉|睡着|睡前|赖床|休息|晚安|午睡|小憩|躺平|补觉|😴|\bnap\b/i, 'rest', '小憩'],
   [/野餐|露营|烧烤|🍱|⛺|\bpicnic\b/i, 'picnic', '野餐'],
-  [/散步|牵手|逛街|压马路|跑步|骑行|徒步|爬山|遛弯|遛狗|🚶|\bwalk(?:ing)?\b/i, 'walk', '散步'],
+  [seaside, 'walk', '海边'],
+  [shopping, 'walk', '购物'],
+  [/散步|牵手|压马路|跑步|骑行|徒步|爬山|遛弯|遛狗|🚶|\bwalk(?:ing)?\b/i, 'walk', '散步'],
   [/合影|合照|自拍|拍照|拍立得|写真|📷|📸|\bselfie\b/i, 'photo', '合照'],
   [/音乐|演唱会|唱歌|派对|庆祝|生日|乐队|🎶|🎤|🎹|🎵|\bconcert\b/i, 'dance', '庆祝'],
   [/告白|求婚|纪念日|结婚|婚礼|想你|情人节|七夕|爱你|心动|玫瑰|❤️|💕|💗|🌹/i, 'hug', '甜蜜时刻'],
@@ -40,7 +43,8 @@ function category(id: number): [Action, string] | undefined {
   ) {
     return ['picnic', '美食饮品']
   }
-  if ([971, 973, 974, 975, 976, 977, 978, 979, 980, 981, 985, 986, 987].includes(id)) {
+  if (id === 979) return ['walk', '海边']
+  if ([971, 973, 974, 975, 976, 977, 978, 980, 981, 985, 986, 987].includes(id)) {
     return ['walk', '自然风景']
   }
   if (

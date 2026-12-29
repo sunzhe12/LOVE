@@ -27,6 +27,8 @@ import './life.css'
 import './mobile.css'
 import './design.css'
 import './routines.css'
+import { MemoryPanel } from './MemoryWall'
+import './memory.css'
 import { useMobileViewport, usePhoneBack } from './lib/mobile'
 
 const pages = [
@@ -38,10 +40,10 @@ const pages = [
 ] as const
 const titles: Record<Panel, string> = {
   echo: '送个回应',
-  place: '布置小屋',
-  habits: '我们的小习惯',
+  scenes: '场景',
+  collection: '回忆',
   routine: '日常作息',
-  keepsakes: '回忆架',
+  keepsakes: '物品墙',
   look: '角色换装',
   add: '记录这一刻',
   moods: '心情日记',
@@ -68,10 +70,11 @@ function contents(s: Screen) {
   switch (s.panel) {
     case 'routine':
       return <RoutineEditor {...s} />
-    case 'place':
-    case 'echo':
-    case 'habits':
+    case 'scenes':
+    case 'collection':
     case 'keepsakes':
+      return <MemoryPanel {...s} />
+    case 'echo':
     case 'look':
       return <LifePanel {...s} />
     case 'add':

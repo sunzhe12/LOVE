@@ -9,7 +9,6 @@ export type GiftPose = {
   y: number
   pass: number
   strength: number
-  time: number
 }
 
 function tea(parent: T.Group) {
@@ -78,7 +77,7 @@ export function giftExchange(stage: T.Group) {
   const tray = group(stage)
   const cup = tea(tray)
   const models = { tea: cup.root, flower: flowers(tray), star: luckyStar(tray) }
-  const pose: GiftPose = { sender: -1, x: 0, y: 0, pass: 0, strength: 0, time: 0 }
+  const pose: GiftPose = { sender: -1, x: 0, y: 0, pass: 0, strength: 0 }
   return (kind: Gift | undefined, from = 0, t: number): GiftPose | undefined => {
     tray.visible = !!kind
     if (!kind) return
@@ -89,7 +88,6 @@ export function giftExchange(stage: T.Group) {
     const arc = Math.sin(Math.PI * pass)
     pose.sender = sender
     pose.pass = pass
-    pose.time = time
     pose.strength = T.MathUtils.smoothstep(time, 0, 0.51) * (1 - T.MathUtils.smoothstep(time, 4.82, 5.6))
     pose.x = sender * (0.482 - pass * 0.964)
     pose.y = 1.052 + 0.208 * arc + 0.045 * Math.sin(time * 4)

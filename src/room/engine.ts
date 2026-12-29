@@ -2,7 +2,9 @@ import * as T from 'three'
 import { addShadows, canvasTexture, group } from './models'
 import { apartment } from './apartment'
 import { couple } from './characters'
-import { displays } from './keepsakes'
+import { houseCat } from './cat'
+import { beach } from './beach'
+import { mall } from './mall'
 import type { RoomProps } from './RoomScene'
 
 export function createEngine(canvas: HTMLCanvasElement, context: WebGL2RenderingContext) {
@@ -24,8 +26,9 @@ function makeRoom(renderer: T.WebGLRenderer) {
   const scene = new T.Scene(),
     dollhouse = group(scene)
   const shadow = addShadows()
-  const { frame, cat, updateClock, setNight, disposeWindow, snacks, radio } = apartment(dollhouse, shadow)
-  const collection = displays(dollhouse, snacks, radio)
+  const home = group(dollhouse)
+  const { frame, updateClock, setNight, disposeWindow } = apartment(home, shadow)
+  const cat = houseCat(dollhouse, shadow)
   const homeView = frame.material.map
   const animate = couple(dollhouse, shadow)
   const camera = new T.OrthographicCamera(-5, 5, 5, -5, 0.1, 60)
@@ -68,22 +71,65 @@ function makeRoom(renderer: T.WebGLRenderer) {
   let target = Math.PI / 4,
     angle = target,
     time = 0.29,
+    sceneryTime = 0,
     burst = 2
-  return {
-    night(enabled: boolean) {
-      // Keep the camera, animation phase, photo and WebGL context on toggles.
-      light.color.set(enabled ? '#98b9e8' : '#fffdfa')
-      light.groundColor.set(enabled ? '#b6a8bd' : '#e0dbd4')
-      light.intensity = enabled ? 0.79 : 1.16
-      sun.color.set(enabled ? '#acccff' : '#fff5e7')
-      sun.intensity = enabled ? 0.5 : 3.17
-      fill.color.set(enabled ? '#ffdbc7' : '#f9f8ff')
-      fill.intensity = enabled ? 0.64 : 0.67
+  // Share the renderer, characters and cat across all scenes. Each outing
+  // is built on its first visit and kept until this room unmounts.
+  type Place = NonNullable<RoomProps['place']>
+  const sets: Partial<Record<Exclude<Place, 'home'>, ReturnType<typeof beach> | ReturnType<typeof mall>>> =
+    {}
+  let location: Place = 'home',
+    dark = false
+  function illuminate(enabled: boolean) {
+    dark = enabled
+    const sea = location === 'beach',
+      shops = location === 'mall'
+    light.color.set(enabled ? '#98b9e8' : '#fffdfa')
+    light.groundColor.set(enabled ? '#b6a8bd' : '#e0dbd4')
+    light.intensity = enabled ? (location === 'home' ? 0.79 : 0.91) : sea ? 1.32 : 1.16
+    sun.color.set(enabled ? '#acccff' : '#fff5e7')
+    if (sea) sun.position.set(-3.2, 6, 4.6)
+    else if (shops) sun.position.set(3.4, 7, 4.6)
+    else sun.position.set(2.69, 4.27, -8.5)
+    sun.intensity = enabled ? 0.5 : shops ? 2.22 : 3.17
+    fill.color.set(enabled ? '#ffdbc7' : '#f9f8ff')
+    fill.intensity = enabled ? 0.64 : 0.67
+    if (location === 'home') {
+      lamp.position.set(1.75, 2.022, -2.725)
+      glow.position.set(0.256, 2.37, 2.728)
+      taskLamp.position.set(-2.36, 1.28, 2.103)
       lamp.intensity = enabled ? 1.4 : 0.43
       glow.intensity = enabled ? 4.21 : 0.09
       taskLamp.intensity = enabled ? 0.63 : 0
       setNight(enabled)
-    },
+    } else {
+      lamp.position.set(shops ? 0.18 : -1.86, shops ? 2.02 : 1.64, shops ? -1.382 : 1.78)
+      glow.position.set(shops ? -1.9 : 1.956, shops ? 2.26 : 2.017, shops ? 0.87 : 2.337)
+      taskLamp.position.set(1.33, 1.74, 1.527)
+      lamp.intensity = shops ? (enabled ? 3.8 : 0.68) : enabled ? 2.21 : 0
+      glow.intensity = shops ? (enabled ? 4.0 : 1.33) : enabled ? 2.785 : 0
+      taskLamp.intensity = shops && enabled ? 0.47 : 0
+      sets[location]?.night(enabled)
+    }
+    shadowAge = 1
+  }
+  function changePlace(next: Place) {
+    if (location !== 'home') sets[location]!.root.visible = false
+    location = next
+    home.visible = next === 'home'
+    if (next !== 'home') {
+      const place = (sets[next] ??= (next === 'beach' ? beach : mall)(dollhouse, shadow))
+      place.root.visible = true
+    }
+    angle = target = Math.PI / 4
+    roomCenter.y = next === 'beach' ? 1.34 : 1.89
+    aim.copy(roomCenter)
+    camera.zoom = 1
+    camera.updateProjectionMatrix()
+    illuminate(dark)
+  }
+  return {
+    night: illuminate,
     resize(w: number, h: number) {
       if (!w || !h) return
       // Bound the backing buffer even on high-DPR phones and landscape tablets.
@@ -107,7 +153,7 @@ function makeRoom(renderer: T.WebGLRenderer) {
       camera.updateProjectionMatrix()
     },
     rotate(delta: number) {
-      // Keep the globe clear of faces and all three displays in reach at either end.
+      // Leave faces unobstructed at either end of the drag.
       target = T.MathUtils.clamp(target + delta, 0.46, Math.PI / 2 - 0.3)
     },
     callCat() {
@@ -118,14 +164,9 @@ function makeRoom(renderer: T.WebGLRenderer) {
       burst = 0
       shadowAge = 1
     },
-    updateKeepsakes(next: RoomProps['keepsakes']) {
-      collection.set(next)
-      shadowAge = 1
-    },
-    hit(x: number, y: number, bounds: DOMRect) {
-      return collection.hit(x, y, bounds, camera)
-    },
     render(props: RoomProps, dt: number) {
+      const place = props.place ?? 'home'
+      if (place !== location) changePlace(place)
       time += dt
       // The desk faces the wall. Pan round to a profile view when inspecting the typist.
       const atDesk =
@@ -135,10 +176,14 @@ function makeRoom(renderer: T.WebGLRenderer) {
         (props.focus === 0 || props.daily[0] !== 'work')
       const bearing = atDesk ? Math.max(0.04, target - 0.51) : target
       angle = dt ? T.MathUtils.lerp(angle, bearing, 1 - Math.exp(-dt * 8)) : bearing
-      cat.update(dt, props.daily)
-      updateClock()
+      cat.update(dt, props.daily, place !== 'home')
+      if (place === 'home') updateClock()
+      else {
+        // Replaying a gesture should not restart the tide or sway of the leaves.
+        sceneryTime += dt
+        sets[place]?.update(sceneryTime)
+      }
       burst = dt > 0 ? burst + dt : 2
-      collection.shine(time)
       const faces = animate(props, dt === 0 && props.gift && !props.daily ? 1 : time, burst)
       const near = props.focus === undefined ? undefined : faces?.[props.focus]
       const mix = dt ? 1 - Math.exp(-dt * 7.7) : 1

@@ -28,12 +28,45 @@ try {
     await p.waitForFunction(
       () => getComputedStyle(document.querySelector('.scene [data-room-mode] > svg')).opacity === '1',
     )
-  // Exercise actual pointer events on the room surface, independent of the list controls.
-  await view.tap({ position: { x: 40, y: 174 } })
   const detail = p.getByRole('dialog', { name: '照片详情' })
-  await detail.getByText('小橘的午后', { exact: true }).first().waitFor()
-  await detail.getByRole('button', { name: '关闭' }).tap()
-  await detail.waitFor({ state: 'hidden' })
+  async function openPaw() {
+    await p.getByTestId('keepsakes-open').tap()
+    await p.getByRole('dialog').getByTestId('item-paw').tap()
+    await detail.getByText('小橘的午后', { exact: true }).first().waitFor()
+    await detail.getByRole('button', { name: '关闭' }).tap()
+    await detail.waitFor({ state: 'hidden' })
+  }
+  async function checkPlace(place) {
+    await p.locator('.scene[data-place="' + place + '"] [data-room-place="' + place + '"]').waitFor()
+    await view.waitFor()
+    if (flat) await view.locator('[data-flat-place="' + place + '"]').waitFor()
+  }
+  await checkPlace('home')
+  await openPaw()
+  // The latest paired photo in the sample album is 海边的落日.
+  await tap('回忆')
+  await checkPlace('beach')
+  await tap('日常')
+  await checkPlace('home')
+  for (const [name, place] of [
+    ['海边', 'beach'],
+    ['商场', 'mall'],
+    ['家里', 'home'],
+  ]) {
+    await tap('场景')
+    await p
+      .getByRole('dialog')
+      .getByRole('button', { name: new RegExp(name) })
+      .tap()
+    await p.getByRole('dialog').waitFor({ state: 'hidden' })
+    await checkPlace(place)
+    if (place !== 'home') {
+      const shot = await view.screenshot({ path: 'test-output/room-' + mode + '-' + place + '.png' })
+      assert.ok((await sharp(shot).stats()).channels[0].stdev > 12, name + '应显示场景')
+    }
+  }
+  await p.getByTestId('routine-open').waitFor()
+  console.log(mode, '物品墙、回忆自动选景、海边、商场与回家通过')
   // The gallery lets a reviewer compare poses that DOM checks alone cannot judge.
   const shots = []
   const initialSchedule = await p.locator('.scene').getAttribute('data-activity')
@@ -102,14 +135,9 @@ try {
     console.log(loss ? 'WebGL 上下文丢失后备用画面已接管' : '该环境无上下文丢失扩展，未模拟中断')
   }
   await tap('近看阿屿')
-  // A tap on a keepsake must not dismiss its own detail sheet.
-  const fallback = p.locator('[data-room-mode=flat]')
-  if (await fallback.count()) {
-    await fallback.tap({ position: { x: 20, y: 20 } })
-    await detail.getByText('小橘的午后', { exact: true }).first().waitFor()
-    await detail.getByRole('button', { name: '关闭' }).tap()
-    await p.locator('.scene[data-closeup="1"]').waitFor()
-  }
+  // Closing the wall must preserve the selected character and close-up.
+  await openPaw()
+  await p.locator('.scene[data-closeup="1"]').waitFor()
   // The upper right is empty in this camera view.
   await p.locator('[data-room-mode]').tap({ position: { x: 350, y: 25 } })
   await p.locator('.scene:not([data-closeup])').waitFor()

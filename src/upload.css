@@ -9,7 +9,7 @@
 }
 .upload-frame img {
   width: 100%;
-  height: clamp(130px, 25dvh, 230px);
+  height: clamp(130px, 22dvh, 214px);
   object-fit: contain;
 }
 .upload-frame small {
@@ -35,6 +35,10 @@
   font-size: 14px;
   color: var(--ink);
   border-radius: 16px;
+}
+.upload-frame + .upload-source button {
+  min-height: 58px;
+  gap: 3px;
 }
 .upload-source svg {
   color: var(--warm);

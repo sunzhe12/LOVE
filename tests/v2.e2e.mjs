@@ -19,12 +19,6 @@ async function detail(p, caption) {
   await dialog(p).getByRole('img', { name: caption, exact: true }).waitFor()
 }
 
-async function room(p, caption) {
-  await detail(p, caption)
-  await tap(dialog(p), '去小屋看「野餐」')
-  await p.locator('.scene canvas').waitFor({ timeout: 15000 })
-}
-
 // Match the exact write on the other phone, even if it is polling for an older update.
 async function share(author, partner, action) {
   const saved = author.waitForResponse('**/api/record').then((r) => {
@@ -108,23 +102,26 @@ async function local(p) {
   assert.equal(await inSheet(p, 'echo-open').count(), 0, '不可回应自己的照片')
   await tap(dialog(p), '关闭')
   await tab(p, '小屋')
-  await chooseHabit(p)
-  assert.equal(await control(p, 'switch-person').count(), 0)
-  await inSheet(p, 'habit-yes').click()
-  await inSheet(p, 'habit-inactive').filter({ hasText: '我 · 递杯茶' }).waitFor()
-  assert.equal(await inSheet(p, 'habit-preview').count(), 0, '本机不能替对方同意')
-  await tap(dialog(p), '关闭')
+  assert.equal(await p.getByText('小习惯').count(), 0)
+  await control(p, 'keepsakes-open').click()
+  await inSheet(p, 'item-shell').click()
+  await dialog(p).getByAltText('海边的落日').waitFor()
+  await tap(dialog(p), '在相册中定位')
+  await p.locator('.grid .located').getByAltText('海边的落日').waitFor()
+  await p.getByLabel('搜索相册').fill('贝壳')
+  assert.equal(await p.locator('.grid button').count(), 1)
   p.off('request', record)
   assert.deepEqual(posts, [])
-  console.log('本机回应编辑、刷新、撤回、仅本人可选习惯均未发起网络写入')
+  console.log('本机回应编辑、刷新、撤回、物品墙定位与搜索均未发起网络写入')
 }
 
 async function postcard(p, partner) {
   await pair(partner, p)
   await upload(partner, '今天的第一杯', iso(), 1)
   await upload(p, '窗边喝一杯', iso(), 2)
-  await tab(p, '首页')
-  await text(p, '试着拼在一起').click()
+  await detail(p, '今天的第一杯')
+  await inSheet(p, 'echo-open').click()
+  await inSheet(p, 'companion-0').click()
   const selected = dialog(p).locator('.reel .chosen img')
   assert.equal(await selected.getAttribute('alt'), '窗边喝一杯')
   await inSheet(p, 'echo-input').fill('隔空碰杯')
@@ -138,99 +135,90 @@ async function postcard(p, partner) {
   assert.equal(await selected.getAttribute('alt'), '刚烤好的甜点')
   assert.equal(await inSheet(p, 'echo-input').inputValue(), '隔空碰杯')
   await inSheet(p, 'echo-save').click()
-  await text(p, '翻看两张照片').click()
   await inSheet(p, 'echo-companion').filter({ hasText: '刚烤好的甜点' }).waitFor()
   await detail(partner, '今天的第一杯')
   await inSheet(partner, 'echo-text').filter({ hasText: '隔空碰杯' }).waitFor()
   await inSheet(partner, 'echo-companion').filter({ hasText: '刚烤好的甜点' }).waitFor()
   await p.close()
   await partner.close()
-  console.log('双端同日提议、手动换为新拍配图、草稿保留与首页双图回看通过')
+  console.log('双端从相册回应、手动换为新拍配图、草稿保留与双图回看通过')
 }
 
-const first = '草坪上的蓝莓'
-const second = '河边的三明治'
-const fresh = '今天带了草莓'
+const first = '海边的蓝莓'
+const second = '沙滩上的三明治'
+const fresh = '看海时带了草莓'
 const companion = '另一边的柠檬蛋糕'
 const note = '给你的蓝莓配一杯茶'
 
 async function setUpPhotos(a, b) {
   const today = iso()
   await upload(a, first, shift(today, -2), 0)
-  await upload(a, second, shift(today, -1), 1)
+  await upload(a, second, today, 1)
   await upload(a, fresh, today, 2)
   await upload(b, companion, shift(today, -2), 3)
   await detail(a, first)
   assert.equal(await inSheet(a, 'echo-open').count(), 0, '不能回应自己的照片')
-  await inSheet(a, 'place-open').click()
-  await inSheet(a, 'spot-table').click()
-  await inSheet(a, 'place-open').waitFor()
   await detail(b, first)
   await reply(b, note, true)
   await inSheet(a, 'echo-text').filter({ hasText: note }).waitFor()
   await inSheet(a, 'echo-companion').click()
   await dialog(a).getByRole('img', { name: companion, exact: true }).waitFor()
   await tap(dialog(a), '关闭')
-  await tap(dialog(b), '去小屋看「野餐」')
+  await tap(dialog(b), '去海边看「递杯茶」')
+  await b.locator('.scene[data-place="beach"] [data-room-place="beach"]').waitFor()
   await control(b, 'room-echo').filter({ hasText: note }).waitFor()
   await control(b, 'keepsakes-open').click()
-  const table = inSheet(b, 'pin-table')
-  await table.and(b.locator('[data-pinned="true"]')).waitFor()
-  await table.click()
+  const shell = inSheet(b, 'item-shell')
+  await shell.filter({ hasText: '3 张' }).waitFor()
+  assert.equal(await shell.count(), 1)
+  await shell.click()
+  assert.equal(await dialog(b).locator('.memory-day').count(), 2)
+  assert.equal(await dialog(b).locator('.memory-day').first().locator('button').count(), 2)
+  await text(dialog(b), first).click()
+  assert.equal(await button(dialog(b), '编辑').count(), 0)
   await dialog(b).getByRole('img', { name: first, exact: true }).waitFor()
   await tap(dialog(b), '关闭')
   await detail(b, second)
   await reply(b, '这次换我泡茶')
   await tap(dialog(b), '关闭')
-  console.log('两端回应、关联照片、回忆摆放和从小屋回看原图通过')
+  console.log('两端回应、关联照片、同日归组和从海边回看原图通过')
 }
 
-async function chooseHabit(p) {
-  await control(p, 'habits-open').click()
-  await inSheet(p, 'habit-picnic').click()
-  await inSheet(p, 'gift-tea').click()
-}
-
-async function vote(p, partner, state, gift = 'tea') {
-  const { row } = await share(p, partner, inSheet(p, 'habit-' + state))
-  assert.equal(row.kind, 'habit')
-  assert.equal(row.data.state, state)
-  assert.equal(row.data.action, 'picnic')
-  assert.equal(row.data.gift, gift)
-}
-
-async function habits(a, b) {
-  await room(a, fresh)
-  await room(b, fresh)
-  await chooseHabit(a)
-  await vote(a, b, 'yes')
-  await inSheet(a, 'habit-inactive').waitFor()
-  await chooseHabit(b)
-  await inSheet(b, 'habit-inactive').waitFor()
-  await inSheet(b, 'gift-flower').click()
-  await vote(b, a, 'yes', 'flower')
-  for (const p of [a, b]) await inSheet(p, 'habit-inactive').waitFor()
-  await inSheet(b, 'gift-tea').click()
-  await vote(b, a, 'yes')
-  for (const p of [a, b]) {
-    await inSheet(p, 'habit-active').waitFor()
-    await tap(dialog(p), '关闭')
-    await control(p, 'room-learned').waitFor()
-  }
-  await chooseHabit(a)
-  await inSheet(a, 'habit-preview').click()
-  await control(a, 'room-learned').waitFor()
-  await tap(a, '结束预演，回到小屋')
-  await control(b, 'room-learned').waitFor()
+async function rematch(a, b) {
+  await tab(b, '小屋')
+  await control(b, 'keepsakes-open').click()
+  await detail(a, fresh)
+  await tap(dialog(a), '编辑')
+  await dialog(a).getByLabel('纪念物').selectOption('bag')
+  const { row } = await share(a, b, button(dialog(a), '存入相册'))
+  assert.equal(row.data.souvenir, 'bag')
+  await inSheet(b, 'item-shell').filter({ hasText: '2 张' }).waitFor()
+  await inSheet(b, 'item-bag').click()
+  await dialog(b).getByAltText(fresh).waitFor()
+  await tap(dialog(b), '去商场看「野餐」')
+  await b.locator('.scene[data-place="mall"]').waitFor()
   await a.reload()
-  await room(a, fresh)
-  await control(a, 'room-learned').waitFor()
-  await chooseHabit(b)
-  await vote(b, a, 'no')
-  await inSheet(b, 'habit-inactive').waitFor()
+  await detail(a, fresh)
+  await tap(dialog(a), '编辑')
+  const choose = dialog(a).getByLabel('纪念物')
+  assert.equal(await choose.inputValue(), 'bag')
+  await choose.selectOption('')
+  const restored = await share(a, b, button(dialog(a), '存入相册'))
+  assert.equal(restored.row.data.souvenir, undefined)
+  await b.locator('.scene[data-place="beach"]').waitFor()
+  await control(b, 'keepsakes-open').click()
+  await inSheet(b, 'item-shell').filter({ hasText: '3 张' }).waitFor()
+  assert.equal(await inSheet(b, 'item-bag').count(), 0)
   await tap(dialog(b), '关闭')
-  for (const p of [a, b]) await control(p, 'room-learned').waitFor(detached)
-  console.log('仅双方同意同一礼物后启用习惯，刷新保留，一方撤回双端停用')
+  await detail(b, second)
+  await inSheet(b, 'echo-open').click()
+  await share(b, a, inSheet(b, 'echo-remove'))
+  await inSheet(b, 'echo-open').waitFor()
+  await tap(dialog(b), '关闭')
+  await detail(a, second)
+  assert.equal(await inSheet(a, 'echo-text').count(), 0)
+  await tap(dialog(a), '关闭')
+  console.log('纪念物手动选择、自动还原、切换场景和撤回回应双端同步通过')
 }
 
 async function removePhoto(p, observer, caption) {
@@ -256,17 +244,24 @@ async function cleanup(a, b) {
     removed.some((r) => r.id === echo.id && r.deleted),
     '原图删除同步移除回应',
   )
-  assert.ok(
-    removed.some((r) => r.id === 'pin_table' && r.deleted),
-    '原图删除同步移除固定',
+  assert.equal(
+    removed.some((r) => r.kind === 'pin' || r.kind === 'habit'),
+    false,
   )
   await text(dialog(b), '照片已删除').waitFor()
   await tap(dialog(b), '关闭')
   await b.reload()
   await tab(b, '小屋')
   await control(b, 'keepsakes-open').click()
-  await inSheet(b, 'pin-table').and(b.locator('[data-pinned="false"]')).waitFor()
-  console.log('删配图保留回应，删原图移除回应和固定，另一端刷新后恢复自动摆放')
+  await inSheet(b, 'item-shell').filter({ hasText: '2 张' }).waitFor()
+  await removePhoto(a, b, second)
+  await inSheet(b, 'item-shell').filter({ hasText: '1 张' }).waitFor()
+  await removePhoto(a, b, fresh)
+  await text(dialog(b), '第一件纪念物，会是什么？').waitFor()
+  assert.equal(await inSheet(b, 'item-shell').count(), 0)
+  await tap(dialog(b), '添加照片')
+  await dialog(b).getByLabel('选择照片').waitFor({ state: 'attached' })
+  console.log('删配图保留回应，删原图移除回应，删最后一张后另一端物品墙同步清空')
 }
 
 const { page, close, errors } = await setup()
@@ -277,7 +272,7 @@ try {
   await local(a)
   await pair(a, b)
   await setUpPhotos(a, b)
-  await habits(a, b)
+  await rematch(a, b)
   await cleanup(a, b)
   assert.deepEqual(errors, [])
 } finally {

@@ -1,40 +1,5 @@
-/* The postcard belongs beside the hero on larger screens and directly below it on phones. */
-.parallel {
-  background: white;
-  padding: calc(var(--pad) * 0.8) var(--pad);
-  display: flex;
-  gap: 12px;
-  flex-direction: column;
-  justify-content: center;
-  flex: 1;
-}
-.postcard {
-  width: 100%;
-  gap: 16px;
-  justify-content: flex-start;
-  text-align: left;
-}
-.postcard .grow {
-  gap: 5px;
-}
-.postcard em {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 13px;
-  font-style: normal;
-  color: var(--warm);
-  font-weight: 550;
-}
-.postcard em svg {
-  width: 15px;
-  height: 15px;
-}
-.postcard b,
 .focus-photo b,
 .showing b,
-.slot-choice small,
-.collection b,
 .compact-post b,
 .reverse-link b,
 .reply .line b {
@@ -44,14 +9,10 @@
   -webkit-line-clamp: 2;
   line-height: 1.48;
 }
-.postcard small,
-.focus-photo small,
-.habit-status small {
+.focus-photo small {
   overflow-wrap: anywhere;
 }
 .life-detail,
-.habit-note,
-.habit-status,
 .reply {
   display: flex;
   flex-direction: column;
@@ -63,8 +24,7 @@
   margin-top: 4px;
 }
 .line img,
-.role-icon,
-.evidence img {
+.role-icon {
   width: 50px;
   height: 50px;
   border-radius: 12px;
@@ -109,8 +69,6 @@
   height: 62px;
 }
 .reply,
-.habit-note,
-.slot-choice,
 .showing {
   background: #f6f5f2;
   padding: 13px;
@@ -122,40 +80,6 @@
 }
 .reply b {
   white-space: pre-wrap;
-}
-.slot-choice {
-  background: var(--paper);
-}
-.collection .line {
-  padding: 9px 0;
-  border-bottom: 1px solid var(--line);
-}
-.habit-tabs.actions {
-  margin-bottom: 0;
-}
-.habit-tabs button svg {
-  width: 15px;
-  height: 15px;
-  color: var(--warm);
-}
-.habit-note,
-.habit-status {
-  gap: 6px;
-}
-.habit-note {
-  background: #f1f8f5;
-}
-.habit-note b {
-  color: #397660;
-}
-.evidence {
-  display: flex;
-  gap: 8px;
-  margin-top: 4px;
-}
-.evidence img {
-  height: 44px;
-  width: 44px;
 }
 .swatches {
   display: flex;
@@ -195,34 +119,17 @@
   margin-bottom: 0;
 }
 @media (max-width: 830px) {
-  .dashboard > .shortcuts {
-    order: 3;
-  }
-  .dashboard .parallel {
-    order: 2;
-    gap: 7px;
-    padding: 12px var(--pad) 17px;
-  }
-  .prints {
-    max-width: 134px;
-  }
   .room-layout .controls {
     gap: 11px;
   }
 }
 @media (max-width: 360px) {
-  .postcard {
-    gap: 10px;
-  }
   .life-grid {
     gap: 7px;
   }
   .life-grid img {
     height: 51px;
     width: 51px;
-  }
-  .postcard .grow b {
-    font-size: 14px;
   }
   .swatches span {
     width: 33px;

@@ -2,11 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import type { Daily } from '../lib/routines'
 import type { Engine } from './engine'
 import { playback } from './playback'
-import { spots, type Look } from '../lib/life'
-import type { Action, Gift, Spot } from '../lib/model'
-import { FlatRoom, flatHit } from './FlatRoom'
+import type { Look } from '../lib/life'
+import type { Action, Gift } from '../lib/model'
+import { venues, type Venue } from '../lib/memory'
+import { FlatRoom } from './FlatRoom'
 
 export type RoomProps = {
+  place?: Venue
   daily?: Daily
   focus?: 0 | 1
   catCall?: number
@@ -15,11 +17,8 @@ export type RoomProps = {
   night: boolean
   photo?: string
   companionPhoto?: string
-  keepsakes?: Partial<Record<Spot, { id: string; action: Action; image: string }>>
-  onKeepsake?: (id: string) => void
   gift?: Gift
   giftFrom?: 0 | 1
-  learned?: boolean
   appearance?: Look[]
   onTap?: () => void
 }
@@ -30,13 +29,13 @@ type Gesture = {
   startY: number
   previousX: number
   axis?: 'horizontal' | 'vertical'
-  memory?: string
 }
 
 export default function RoomScene(props: RoomProps) {
   const mount = useRef<HTMLDivElement>(null)
   const [mode, setMode] = useState<'loading' | 'flat' | '3d'>('loading')
   const flat = mode === 'flat'
+  const destination = props.place && props.place !== 'home' ? venues[props.place] : '情侣小屋'
   const current = useRef(props)
   const room = useRef<Engine | null>(null)
   const wake = useRef(() => {})
@@ -111,26 +110,19 @@ export default function RoomScene(props: RoomProps) {
       before.replay !== props.replay ||
       before.gift !== props.gift ||
       before.giftFrom !== props.giftFrom ||
-      before.learned !== props.learned
+      before.place !== props.place
     if (changed) engine.reset()
     const dressed = [0, 1].some(
       (i) =>
         before.appearance?.[i]?.hair !== props.appearance?.[i]?.hair ||
         before.appearance?.[i]?.outfit !== props.appearance?.[i]?.outfit,
     )
-    const moved = spots.some(
-      (spot) =>
-        before.keepsakes?.[spot]?.id !== props.keepsakes?.[spot]?.id ||
-        before.keepsakes?.[spot]?.action !== props.keepsakes?.[spot]?.action,
-    )
-    if (moved) engine.updateKeepsakes(props.keepsakes)
     const called = !!props.catCall && props.catCall !== before.catCall
     if (called) engine.callCat()
-    if (changed || dressed || moved || called || props.focus !== before.focus) wake.current()
+    if (changed || dressed || called || props.focus !== before.focus) wake.current()
   }, [props])
 
   useEffect(() => {
-    room.current?.updateKeepsakes(current.current.keepsakes)
     if (current.current.catCall) room.current?.callCat()
   }, [mode])
 
@@ -142,7 +134,10 @@ export default function RoomScene(props: RoomProps) {
   useEffect(() => {
     const engine = room.current
     if (!engine) return
+    // Only the frame at home needs an image. Outings should not decode
+    // full-size uploads while the frame is hidden.
     engine.updatePhoto([])
+    if (props.place && props.place !== 'home') return
     wake.current()
     const sources = [props.photo, props.companionPhoto].filter((s): s is string => !!s)
     let pending = sources.length
@@ -162,14 +157,7 @@ export default function RoomScene(props: RoomProps) {
     return () => {
       for (const img of images) img.onload = img.onerror = null
     }
-  }, [props.photo, props.companionPhoto, mode])
-
-  function memoryAt(x: number, y: number, host: HTMLDivElement) {
-    if (!props.onKeepsake || !props.keepsakes) return
-    const bounds = host.getBoundingClientRect()
-    if (mode === '3d') return room.current?.hit(x, y, bounds)
-    return flatHit(x, y, bounds, props.keepsakes, props)
-  }
+  }, [props.place, props.photo, props.companionPhoto, mode])
 
   function move(e: React.PointerEvent<HTMLDivElement>, d: Gesture) {
     if (!d.axis) {
@@ -201,13 +189,12 @@ export default function RoomScene(props: RoomProps) {
         WebkitTouchCallout: 'none',
       }}
       data-room-mode={mode}
+      data-room-place={props.place ?? 'home'}
       role="button"
       tabIndex={0}
       aria-label={
-        mode === '3d'
-          ? '3D 情侣小屋，左右滑动旋转，点物件看回忆，' +
-            (props.focus === undefined ? '点空处重播' : '点空处回到全景')
-          : '小屋固定视角，点物件看回忆，' + (props.focus === undefined ? '点空处重播' : '点空处回到全景')
+        (mode === '3d' ? '3D ' + destination + '，左右滑动旋转，' : destination + '固定视角，') +
+        (props.focus === undefined ? '点空处重播' : '点空处回到全景')
       }
       onPointerDown={(e) => {
         tap.current = null
@@ -220,18 +207,12 @@ export default function RoomScene(props: RoomProps) {
           startX: e.clientX,
           startY: e.clientY,
           previousX: e.clientX,
-          memory: memoryAt(e.clientX, e.clientY, e.currentTarget),
         }
         e.currentTarget.setPointerCapture(e.pointerId)
       }}
       onPointerMove={(e) => {
         const d = drag.current
         if (d?.id === e.pointerId) move(e, d)
-        else if (mode === '3d' && e.pointerType === 'mouse' && props.onKeepsake) {
-          e.currentTarget.style.cursor = memoryAt(e.clientX, e.clientY, e.currentTarget)
-            ? 'pointer'
-            : 'grab'
-        }
       }}
       onPointerCancel={(e) => {
         if (drag.current?.id === e.pointerId) drag.current = null
@@ -247,17 +228,12 @@ export default function RoomScene(props: RoomProps) {
         if (!d.axis) tap.current = d
       }}
       onClick={(e) => {
-        // Opening a sheet on pointerup sends the following touch click to the
-        // new sheet's backdrop or controls. Wait for that click before opening.
+        // A horizontal camera drag can also synthesize a click.
         const gesture = tap.current
         tap.current = null
         if (e.detail === 0) return props.onTap?.()
         if (!gesture) return
-        const id = gesture.memory
-        if (id) {
-          // A sync can replace the collection while a finger rests on the old object.
-          if (spots.some((s) => props.keepsakes?.[s]?.id === id)) props.onKeepsake?.(id)
-        } else props.onTap?.()
+        props.onTap?.()
       }}
       onKeyDown={(e) => {
         if (e.key === ' ' || e.key === 'Enter') {
