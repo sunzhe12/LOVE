@@ -10,6 +10,7 @@ import {
   Heart,
   HeartHandshake,
   Link2,
+  MapPin,
   ListChecks,
   PencilLine,
   RefreshCw,
@@ -42,6 +43,7 @@ export function Settings() {
     cycleEnabled,
     cyclePaused,
     cycleSyncFailed,
+    sharing,
   } = useApp()
   const hasSamples = !session && rows.some((row) => row.sample)
   const status = !session
@@ -71,6 +73,22 @@ export function Settings() {
       '已完成 ' + wishes.filter((w) => w.data.done).length + ' / ' + wishes.length,
     ],
     ['moods', Smile, '心情日记', moods.length + ' 条'],
+    [
+      'location',
+      MapPin,
+      '位置共享',
+      !session || !other.id
+        ? '配对后可用'
+        : sharing.pendingStop
+          ? '待撤回'
+          : sharing.activeUntil
+            ? sharing.authorized
+              ? '共享中'
+              : '本机已暂停'
+            : sharing.other
+              ? '对方已共享'
+              : '未开启',
+    ],
     ['cycle', Droplet, '生理期', cycleHint],
     ['writer', Sparkles, 'AI 灵感', '总结与文案'],
   ] as const
@@ -131,15 +149,19 @@ export function Settings() {
           .map(([panel, Icon, title, hint]) => (
             <button
               key={panel}
-              aria-label={panel === 'cycle' ? title : undefined}
-              aria-describedby={panel === 'cycle' ? 'us-cycle-status' : undefined}
+              aria-label={panel === 'cycle' || panel === 'location' ? title : undefined}
+              aria-describedby={
+                panel === 'cycle' || panel === 'location' ? 'us-' + panel + '-status' : undefined
+              }
               onClick={() => open(panel)}
             >
               <span className={'us-badge us-' + panel}>
                 <Icon size={19} />
               </span>
               {title}
-              <small id={panel === 'cycle' ? 'us-cycle-status' : undefined}>{hint}</small>
+              <small id={panel === 'cycle' || panel === 'location' ? 'us-' + panel + '-status' : undefined}>
+                {hint}
+              </small>
               <ChevronRight />
             </button>
           ))}
@@ -531,7 +553,9 @@ function Pair({ session }: { session: Session }) {
       <div className="flow">
         <h3>只断开本机连接？</h3>
         <p>
-          这会移除当前设备的登录凭据。另一半仍能访问共享记录，包括已分享的阶段。若要撤回分享，请先恢复连接并关闭生理期提醒。断开后无法找回登录凭据，也无法再打开此空间在本机的生理期明细。
+          这会移除当前设备的登录凭据。另一半仍能访问共享记录，包括已分享的阶段。断开会停止本机定位，最后的位置最多保留
+          3
+          分钟。若要主动撤回，请先恢复连接并停止位置共享、关闭生理期提醒。断开后无法找回登录凭据，也无法再打开此空间在本机的生理期明细。
         </p>
         <div className="us-confirm">
           <button className="soft" onClick={() => setDisconnect(false)}>
@@ -773,6 +797,16 @@ function Privacy() {
         </p>
         <p>
           在双人空间开启后，服务器会同步当天日期和阶段，分别为你们显示提醒。关闭功能或更改性别后停止分享，已保存的副本无法远程撤回。本机记录和登录凭据没有独立密码保护，请妥善保管设备。
+        </p>
+      </div>
+      <div>
+        <h3>位置共享</h3>
+        <p>
+          仅在配对后由本人限时开启。位置、精度、地址和更新时间可被另一半与所选服务器的管理者看到。应用仅在前台定位，服务端在内存中保留最近一次结果，最多
+          3 分钟。停止后不会继续更新，对方已保存的副本无法收回。
+        </p>
+        <p>
+          原生应用会尝试用系统地址服务查找街道，可能由系统地图服务处理坐标。只有另行同意时，才会把坐标交给腾讯地图解析。应用不会把位置送给写作模型。
         </p>
       </div>
       <div>

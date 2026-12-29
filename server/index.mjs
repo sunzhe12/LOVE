@@ -4,6 +4,8 @@ import { realpath, stat } from 'node:fs/promises'
 import { extname, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Store } from './store.mjs'
+import { LocationShares } from './location.mjs'
+import { streetAddress } from './address.mjs'
 import { aiConfig, writeText } from './writing.mjs'
 import { ApiError, keys, KiB, memberName, MiB } from './validation.mjs'
 
@@ -120,7 +122,17 @@ async function staticFile(req, res, path, dist) {
   }
 }
 
-const routes = new Set(['create', 'join', 'record', 'invite', 'profile', 'leave', 'ai'])
+const routes = new Set([
+  'create',
+  'join',
+  'record',
+  'invite',
+  'profile',
+  'leave',
+  'ai',
+  'location',
+  'address',
+])
 export function makeServer({
   env = {},
   request = fetch,
@@ -138,6 +150,7 @@ export function makeServer({
       ? ':memory:'
       : resolve(import.meta.dirname, env.DB_PATH || 'data/heartnest.sqlite')
   const store = new Store(path, integer(env.ROOM_MIB, 256), integer(env.MAX_ROOMS, 20))
+  const locations = new LocationShares(Boolean(env.TENCENT_MAP_KEY?.trim()))
   const rate = rateLimiter()
 
   async function handle(req, res, url) {
@@ -150,7 +163,10 @@ export function makeServer({
       if (action === 'status') return respond(res, 200, { ok: true, ai: Boolean(config) })
       if (action === 'sync') {
         const member = store.authenticate(req.headers.authorization)
-        return respond(res, 200, store.sync(member, url.searchParams.get('after') ?? '0'))
+        const result = store.sync(member, url.searchParams.get('after') ?? '0')
+        if (!trialKey && result.members.length === 2 && url.searchParams.get('location') === '1')
+          result.location = locations.snapshot(member)
+        return respond(res, 200, result)
       }
     }
     if (req.method !== 'POST' || !routes.has(action)) throw new ApiError(404, 'NOT_FOUND', '未找到接口')
@@ -165,6 +181,27 @@ export function makeServer({
     }
     // 在读大文件前验证。读取期间空间可能被另一台手机解散，读完需再验证。
     const identity = store.authenticate(req.headers.authorization)
+    if (trialKey && (action === 'address' || action === 'location'))
+      throw new ApiError(403, 'TRIAL_DISABLED', '局域网体验模式不支持共享位置')
+    if (action === 'address') {
+      rate(identity.id + ':address', 12)
+      const body = await bodyOf(req, KiB)
+      const member = store.authenticate(req.headers.authorization)
+      if (!store.isPaired(member)) throw new ApiError(403, 'NOT_PAIRED', '请先完成双人配对')
+      const address = await streetAddress(env.TENCENT_MAP_KEY, body, locations.snapshot(member), request)
+      store.authenticate(req.headers.authorization)
+      if (locations.snapshot(member).version !== body.version)
+        throw new ApiError(409, 'CONFLICT', '位置共享已变化')
+      return respond(res, 200, { address })
+    }
+    if (action === 'location') {
+      const body = await bodyOf(req, 4 * KiB)
+      const member = store.authenticate(req.headers.authorization)
+      if (!store.isPaired(member)) throw new ApiError(403, 'NOT_PAIRED', '请先完成双人配对')
+      // 频繁刷新达到限额时，仍允许本人立即停止共享。
+      if (body.action !== 'stop') rate(member.id + ':location', 30)
+      return respond(res, 200, locations.write(member, body))
+    }
     rate(identity.id + ':' + action, action === 'ai' ? 5 : action === 'record' ? 150 : 12)
     const body = await bodyOf(req, action === 'record' ? 3 * MiB : 32 * KiB)
     const member = store.authenticate(req.headers.authorization)
@@ -178,7 +215,9 @@ export function makeServer({
     if (action === 'profile')
       return respond(res, 200, store.profile(member, memberName(body.name), body.gender))
     if (action === 'invite') return respond(res, 200, store.invite(member))
-    return respond(res, 200, store.leave(member))
+    const result = store.leave(member)
+    locations.clear(member.roomId)
+    return respond(res, 200, result)
   }
 
   const server = createServer({ requestTimeout: 30000, headersTimeout: 10000 }, async (req, res) => {
@@ -198,7 +237,10 @@ export function makeServer({
       else respond(res, 500, { code: 'SERVER', error: '服务暂时不可用' })
     }
   })
-  server.once('close', () => store.close())
+  server.once('close', () => {
+    locations.close()
+    store.close()
+  })
   return server
 }
 

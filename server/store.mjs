@@ -130,6 +130,10 @@ export class Store {
     return member
   }
 
+  isPaired({ roomId, id }) {
+    return Boolean(this.db.prepare('SELECT 1 FROM members WHERE roomId=? AND id!=?').get(roomId, id))
+  }
+
   profile({ id, roomId }, name, gender) {
     check(gender === undefined || ['unspecified', 'female', 'male'].includes(gender), '请选择有效的性别')
     return this.write(() => {

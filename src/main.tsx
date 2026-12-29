@@ -10,6 +10,7 @@ import {
   UsersRound,
   Plus,
   Bell,
+  Navigation,
   X,
   ChevronLeft,
   WifiOff,
@@ -21,6 +22,7 @@ import { Upload } from './Upload'
 import { RoutineEditor } from './Routines'
 import { Settings, Account } from './Settings'
 import Cycle from './Cycle'
+import { LocationPanel } from './Location'
 import { LifePanel } from './Life'
 import './style.css'
 import './life.css'
@@ -53,6 +55,7 @@ const titles: Record<Panel, string> = {
   wishes: '心愿单',
   wish: '添加心愿',
   cycle: '生理期',
+  location: '位置共享',
   cover: '主页背景',
   upload: '记录照片',
   detail: '照片详情',
@@ -93,6 +96,8 @@ function contents(s: Screen) {
       return <Notices />
     case 'cover':
       return <Cover />
+    case 'location':
+      return <LocationPanel />
     case 'cycle':
       return <Cycle />
     case 'upload':
@@ -166,8 +171,20 @@ function Sheet({
 function App() {
   useMobileViewport()
   usePhoneBack()
-  const { ready, tab, navigate, stack, open, pop, unread, session, connection, toast, viewVersion } =
-    useApp()
+  const {
+    ready,
+    tab,
+    navigate,
+    stack,
+    open,
+    pop,
+    unread,
+    session,
+    connection,
+    toast,
+    viewVersion,
+    sharing,
+  } = useApp()
   const overlay = stack.length > 0
   const waiting = !!session && !ready && connection === 'offline'
   useEffect(() => {
@@ -220,6 +237,16 @@ function App() {
               ))}
             </nav>
             <div className="tools" hidden={waiting}>
+              {sharing.activeUntil || sharing.pendingStop || sharing.busy || sharing.other ? (
+                <button
+                  className="icon location-indicator"
+                  data-active={!!sharing.activeUntil && !sharing.pendingStop}
+                  aria-label="查看位置共享"
+                  onClick={() => open('location')}
+                >
+                  <Navigation />
+                </button>
+              ) : null}
               <button className="icon" aria-label="消息与提醒" onClick={() => open('notice')}>
                 <Bell />
               </button>

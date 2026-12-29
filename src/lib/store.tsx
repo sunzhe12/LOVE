@@ -22,6 +22,8 @@ import {
 } from './model'
 
 import type { Venue } from './memory'
+import type { LocationSnapshot } from './location'
+import { useSharing } from './sharing'
 export type Tab = 'home' | 'chat' | 'album' | 'room' | 'us'
 export type Panel =
   | 'echo'
@@ -39,6 +41,7 @@ export type Panel =
   | 'wish'
   | 'cover'
   | 'cycle'
+  | 'location'
   | 'upload'
   | 'detail'
   | 'writer'
@@ -77,6 +80,7 @@ type Changes = {
   records: Entry[]
   cursor: number
   hasMore: boolean
+  location?: LocationSnapshot
   memoryWall?: boolean
   routines?: boolean
   personalization?: boolean
@@ -208,6 +212,7 @@ function useStore() {
   const [session, setSession] = useState<Session | null>(() =>
     JSON.parse(localStorage.getItem('session') || 'null'),
   )
+  const sharing = useSharing(session, request)
   const [all, setAll] = useState<Entry[]>([])
   const [members, setMembers] = useState<Member[]>(() => (session ? [] : localMembers()))
   const [today, setToday] = useState(iso())
@@ -282,7 +287,10 @@ function useStore() {
   }
   function auth(next: Session | null) {
     if (!isCurrent(session)) return
-    if (session && next?.token !== session.token) localStorage.removeItem(consentKey)
+    if (session && next?.token !== session.token) {
+      sharing.controller.forget()
+      localStorage.removeItem(consentKey)
+    }
     if (next) localStorage.setItem('session', JSON.stringify(next))
     else localStorage.removeItem('session')
     if (session && session.roomId !== next?.roomId) void clearRoomDrafts(session.roomId)
@@ -370,8 +378,11 @@ function useStore() {
       busy = true
       try {
         while (!stop) {
-          const changes = await request<Changes>('sync?after=' + cursor, undefined, session)
+          const requested = Date.now()
+          const endpoint = 'sync?after=' + cursor + (sharing.controller.secure ? '&location=1' : '')
+          const changes = await request<Changes>(endpoint, undefined, session)
           if (stop || !isCurrent(session)) return
+          sharing.controller.receive(changes.location, requested)
           cursor = changes.cursor
           setWallSupport(changes.memoryWall === true)
           setRoutineSupport(changes.routines === true)
@@ -703,6 +714,7 @@ function useStore() {
   }
   return {
     session,
+    sharing,
     auth,
     connection,
     lastSync,

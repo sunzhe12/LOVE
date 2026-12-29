@@ -34,13 +34,13 @@ const expires = new Date(Date.now() + 4 * 3600000).toLocaleString('zh-CN', { hou
 server.listen(0, host, () => {
   const url = 'http://' + host + ':' + server.address().port + '/trial#try=' + trialKey
   const { svg, terminal } = inviteArt(url)
-  console.log('恋屿 · V0.2.5   让第一台手机扫下方二维码。仅限同一可信 Wi-Fi，HTTP 明文，请使用示例照片。')
+  console.log('恋屿 · V0.2.6   让第一台手机扫下方二维码。仅限同一可信 Wi-Fi，HTTP 明文，请使用示例照片。')
   console.log(terminal)
   console.log(url)
   console.log('第二台手机扫第一台屏幕上的邀请二维码。请保持电脑唤醒，按 Ctrl+C 结束。')
   console.log('测试服务将在 ' + expires + ' 自动关闭，服务结束时双人数据清空。')
   if (host !== '127.0.0.1') {
-    const dir = resolve('test-output/双机体验', process.argv.includes('--new-card') ? 'V0.2.5' : '')
+    const dir = resolve('test-output/双机体验', process.argv.includes('--new-card') ? 'V0.2.6' : '')
     mkdirSync(dir, { recursive: true, mode: 0o700 })
     const page = dir + '/手机扫码.html'
     writeFileSync(dir + '/入口.svg', svg, { mode: 0o600 })
