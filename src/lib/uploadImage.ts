@@ -34,7 +34,41 @@ function asDataURL(blob: Blob) {
   })
 }
 
-export async function compressPhoto(file: File, crop?: { width: number; height: number }) {
+// Draw from the already oriented and resized image. The picker can show the
+// whole strip without decoding up to nine large JPEGs again on the phone.
+function thumbnail(canvas: HTMLCanvasElement) {
+  const thumb = document.createElement('canvas')
+  thumb.width = thumb.height = 120
+  try {
+    const ctx = thumb.getContext('2d')
+    if (!ctx) return
+    const square = Math.min(canvas.width, canvas.height)
+    ctx.drawImage(
+      canvas,
+      (canvas.width - square) / 2,
+      (canvas.height - square) / 2,
+      square,
+      square,
+      0,
+      0,
+      120,
+      120,
+    )
+    const url = thumb.toDataURL('image/jpeg', 0.78)
+    return url.startsWith('data:image/') ? url : undefined
+  } catch {
+    // Keep the compressed photo when a WebView cannot allocate a preview.
+    return undefined
+  } finally {
+    thumb.width = thumb.height = 0
+  }
+}
+
+export async function compressPhoto(
+  file: File,
+  crop?: { width: number; height: number },
+  onThumbnail?: (url?: string) => void,
+) {
   if (!file.size) throw Error('没有读取到照片，请检查相册权限后重选')
   if (file.size > maxFileBytes) throw Error('照片超过 40 MB，请先导出较小的版本')
   if (
@@ -101,7 +135,10 @@ export async function compressPhoto(file: File, crop?: { width: number; height: 
         ctx.drawImage(source, 0, 0, canvas.width, canvas.height)
       }
       const result = await jpeg(canvas, quality)
-      if (result.size <= maxPhotoBytes) return await asDataURL(result)
+      if (result.size <= maxPhotoBytes) {
+        onThumbnail?.(thumbnail(canvas))
+        return await asDataURL(result)
+      }
     }
     throw Error('压缩后照片仍偏大，请裁剪后重试')
   } finally {

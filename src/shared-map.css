@@ -5,6 +5,9 @@
   position: relative;
   overflow: hidden;
   isolation: isolate;
+  background: transparent;
+}
+.shared-map {
   background: #e9efeb;
 }
 .shared-map .leaflet-tile-pane img {
@@ -78,7 +81,6 @@
   color: #17362f;
 }
 .shared-map-controls > *,
-.shared-map-retry,
 .shared-map-polar {
   background: #fffffff5;
   border-radius: 16px;
@@ -102,30 +104,13 @@
   right: 10px;
   background: #15211e1f;
 }
-.shared-map-credit {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  padding: 4px 9px;
-  background: #fffffff2;
-  color: #345e53;
-  font-size: 11px;
-  border-radius: 9px 0 0;
-}
-.shared-map-retry,
 .shared-map-polar {
   position: absolute;
-  bottom: 30px;
+  top: 12px;
   left: 10px;
   max-width: calc(100% - 72px);
   min-height: 44px;
   font-size: 12px;
   padding: 8px 12px;
   color: #853629;
-}
-.shared-map-retry svg {
-  width: 15px;
-}
-.shared-map-retry + .shared-map-polar {
-  bottom: 80px;
 }

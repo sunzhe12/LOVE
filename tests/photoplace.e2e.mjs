@@ -60,9 +60,24 @@ try {
   await tap(sheet, '地图选点')
   await sheet.locator('.leaflet-tile-loaded').first().waitFor()
   await tap(sheet, '放大地图')
-  await sheet.getByLabel('可缩放街道地图').tap({ position: { x: 60, y: 100 } })
+  const surface = sheet.getByLabel('可缩放街道地图')
+  const bounds = await surface.boundingBox()
+  await surface.tap({ position: { x: 60, y: 100 } })
   await tap(sheet, '选定这里')
   await input.waitFor()
+  // A partially visible map must not scroll between touch and click.
+  // World size at zoom 4 is 4096 px, initial centre is 33 N, 105 E.
+  const picked = await sheet
+    .locator('.photo-place-form small')
+    .filter({ hasText: /^[-\d.]+, / })
+    .innerText()
+  const [lat, lon] = picked.split(', ').map(Number)
+  const size = 256 * 2 ** 4
+  const mercator = Math.asinh(Math.tan((33 * Math.PI) / 180))
+  const wantedLat =
+    (Math.atan(Math.sinh(mercator + ((bounds.height / 2 - 100) * 2 * Math.PI) / size)) * 180) / Math.PI
+  assert.ok(Math.abs(lat - wantedLat) < 0.25, '选点纬度应与触摸位置一致 ' + picked)
+  assert.ok(Math.abs(lon - (105 + ((60 - bounds.width / 2) * 360) / size)) < 0.25)
   assert.ok(tiles > 0)
   assert.equal(await p.evaluate(() => window.mock.calls), 1, '手动选点不触发 GPS')
   await tap(sheet, '移除地点')

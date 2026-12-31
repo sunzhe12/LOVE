@@ -11,6 +11,8 @@ const flows = [
   'location',
   'native-location',
   'photoplace',
+  'maps',
+  'batch',
   'album',
   'footprints',
   'play',

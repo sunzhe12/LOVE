@@ -1,9 +1,10 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { circle, map as leafletMap, tileLayer, type Map as LeafletMap, type TileLayer } from 'leaflet'
-import { LocateFixed, Minus, Plus, RefreshCw } from 'lucide-react'
+import { circle, map as leafletMap, type Map as LeafletMap } from 'leaflet'
+import { LocateFixed, Minus, Plus } from 'lucide-react'
 import type { Point } from './lib/location'
 import 'leaflet/dist/leaflet.css'
 import './shared-map.css'
+import MapTiles from './MapTiles'
 
 type Side = 'mine' | 'other'
 type Member = { name: string; avatar: string }
@@ -68,11 +69,10 @@ function MapView({
 }: Selection & { pins: Pin[]; people: Record<Side, Member> }) {
   const surface = useRef<HTMLDivElement>(null)
   const nodes = useRef<Partial<Record<Side, HTMLDivElement>>>({})
-  const tiles = useRef<TileLayer | null>(null)
+  const [base, setBase] = useState<LeafletMap | null>(null)
   const view = useRef<LeafletMap | null>(null)
   const manual = useRef(false)
   const previous = useRef(focus)
-  const [error, fail] = useState(false)
 
   useLayoutEffect(() => {
     const map = leafletMap(surface.current!, {
@@ -83,37 +83,15 @@ function MapView({
       maxZoom: 19,
     })
     view.current = map
-    const layer = tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      referrerPolicy: 'origin',
-      updateWhenIdle: true,
-      keepBuffer: 0,
-      maxZoom: 19,
-    })
-    tiles.current = layer
-    let timeout: number
-    layer.on('loading', () => {
-      clearTimeout(timeout)
-      timeout = window.setTimeout(() => fail(true), 10000)
-    })
-    layer.on('tileerror', ({ tile }) => {
-      tile.classList.add('shared-tile-error')
-      fail(true)
-    })
-    layer.on('load', () => {
-      clearTimeout(timeout)
-      fail(!!layer.getContainer()?.querySelector('.shared-tile-error'))
-    })
-    layer.addTo(map)
+    setBase(map)
     map.on('movestart', () => (manual.current = true))
     const observer = new ResizeObserver(() => map.invalidateSize())
     observer.observe(surface.current!)
     return () => {
       observer.disconnect()
-      clearTimeout(timeout)
-      layer.off()
       map.remove()
       view.current = null
-      tiles.current = null
+      setBase(null)
     }
   }, [])
 
@@ -161,6 +139,7 @@ function MapView({
 
   return (
     <>
+      {base && <MapTiles view={base} />}
       <div className="shared-map-surface" ref={surface} aria-label="双人位置地图" />
       {pins.map(({ side }) => (
         <div
@@ -209,27 +188,6 @@ function MapView({
           <LocateFixed />
         </button>
       </div>
-      <a
-        className="shared-map-credit"
-        href="https://www.openstreetmap.org/copyright"
-        target="_blank"
-        rel="noopener noreferrer"
-      >
-        © OpenStreetMap contributors
-      </a>
-      {error && (
-        <button
-          className="shared-map-retry"
-          type="button"
-          onClick={() => {
-            fail(false)
-            tiles.current?.redraw()
-          }}
-        >
-          <RefreshCw />
-          地图未加载完整，点此重试
-        </button>
-      )}
     </>
   )
 }

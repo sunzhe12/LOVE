@@ -6,6 +6,7 @@ const parts = [
   [
     'Maps and imagery',
     'Leaflet · https://leafletjs.com/ · Streets © OpenStreetMap contributors · https://www.openstreetmap.org/copyright',
+    'OpenFreeMap · https://openfreemap.org/ · © OpenMapTiles · https://openmaptiles.org/ · Data © OpenStreetMap contributors',
     'Earth texture · Blue Marble (NASA Earth Observatory) · three-globe 2.45.7 example/img/earth-blue-marble.jpg · https://github.com/vasturiano/three-globe',
     read('public/art/earth-license.txt').trimEnd(),
     'Paired avatars and keepsakes',
@@ -35,6 +36,7 @@ for (const [dir, meta] of Object.entries(lock.packages)) {
   else if (name.startsWith('@tensorflow/')) {
     license = read(dir + '/dist/index.js').split('*/')[0] + '*/\n' + read('public/vision/LICENSE')
   } else if (name === 'seedrandom') license = read(dir + '/seedrandom.js').split('*/')[0] + '*/'
+  else if (name === 'murmurhash-js') license = read(dir + '/README.md').split('## License (MIT)')[1]
   else if (name === 'tr46')
     license =
       'Copyright Sebastian Mayr\n' +

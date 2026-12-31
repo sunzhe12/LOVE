@@ -40,7 +40,7 @@ export function PlaceMap({ label, photoId }: { label: string; photoId: string })
       </span>
       <span>
         <b>{label}</b>
-        <small>向 OpenStreetMap 请求此区域的地图</small>
+        <small>打开后向所选地图服务请求此区域</small>
       </span>
       <Maximize2 />
     </button>

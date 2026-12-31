@@ -124,7 +124,7 @@ export function PhotoPlaceEditor({ place, disabled, onBusy, onChange, onBlur }: 
           <small>
             当前位置只定位一次，补发旧照片可用地图选点。
             {native && '系统地图服务可能处理坐标以匹配地名。'}
-            地图选点会向 OpenStreetMap 请求浏览区域的地图。
+            选点会向所选地图服务（OpenStreetMap 或 OpenFreeMap）请求浏览区域。
           </small>
           {busy ? (
             <div className="row between">

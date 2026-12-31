@@ -8,6 +8,7 @@ export type UploadDraft = {
   createdAt: number
   ifSeq?: number
   image: string
+  thumbnail?: string // Picker-only preview. Never included in submission().
   text: string
   date: string
   manual: Action | ''
@@ -58,8 +59,13 @@ export function submission(draft: UploadDraft) {
   return { id, data, options: ifSeq === undefined ? { createOnly: true, createdAt } : { ifSeq } }
 }
 
+// Existing installations have single-photo drafts. Keep their format and
+// store a selection together so a reload cannot mix two different batches.
+type StoredDraft = UploadDraft | UploadDraft[]
+const asList = (draft: StoredDraft) => (Array.isArray(draft) ? draft : [draft])
+const packed = (drafts: UploadDraft[]) => (drafts.length === 1 ? drafts[0] : drafts)
 interface DraftDB extends DBSchema {
-  drafts: { key: DraftScope; value: UploadDraft }
+  drafts: { key: DraftScope; value: StoredDraft }
 }
 
 let database: ReturnType<typeof openDB<DraftDB>> | undefined
@@ -72,7 +78,8 @@ function db() {
 }
 
 export async function readDraft(key: DraftScope) {
-  return (await db()).get('drafts', key)
+  const stored = await (await db()).get('drafts', key)
+  return stored && asList(stored)
 }
 
 export function currentSession(key: DraftScope, token?: string) {
@@ -86,23 +93,34 @@ export function currentSession(key: DraftScope, token?: string) {
   )
 }
 
-export async function keepDraft(key: DraftScope, draft: UploadDraft, token?: string) {
+export async function keepDraft(key: DraftScope, drafts: UploadDraft[], token?: string) {
   const storage = await db()
   // Check after opening IndexedDB, immediately before enqueueing a write. The token is never stored.
   if (!currentSession(key, token)) throw Error('空间已切换')
   // A quick reload after closing the sheet can end the page before the
   // normal auto-commit turn. Queue the commit with the last caption update.
   const tx = storage.transaction('drafts', 'readwrite')
-  const written = tx.store.put(draft, key)
+  const written = tx.store.put(packed(drafts), key)
   tx.commit?.()
   await Promise.all([written, tx.done])
 }
 
-export async function forgetDraft(key: DraftScope, id: string, marker?: string) {
+function remaining(stored: StoredDraft, ids: Set<string>, marker?: string) {
+  return asList(stored).filter(
+    (photo) => !ids.has(photo.id) || (marker && photo.attempt?.marker !== marker),
+  )
+}
+
+export async function forgetDraft(key: DraftScope, ids: string[], marker?: string) {
   const tx = (await db()).transaction('drafts', 'readwrite')
   const stored = await tx.store.get(key)
-  // A slow acknowledgement must not delete edits made after reopening the sheet.
-  if (stored?.id === id && (!marker || stored.attempt?.marker === marker)) await tx.store.delete(key)
+  // Remove confirmed photos only. A slow acknowledgement must not delete
+  // edits made after reopening the sheet, or another photo in the selection.
+  if (stored) {
+    const rest = remaining(stored, new Set(ids), marker)
+    if (!rest.length) await tx.store.delete(key)
+    else if (rest.length < asList(stored).length) await tx.store.put(packed(rest), key)
+  }
   await tx.done
 }
 
@@ -116,8 +134,16 @@ export async function clearPhotoDrafts(roomId: string, ids: string[]) {
     const tx = (await db()).transaction('drafts', 'readwrite')
     for (const key of await tx.store.getAllKeys(roomKeys(roomId))) {
       // A draft awaiting acknowledgement may still use the "new photo" slot.
-      const photoId = key[3] || (await tx.store.get(key))?.id
-      if (photoId && removed.has(photoId)) await tx.store.delete(key)
+      if (removed.has(key[3])) {
+        await tx.store.delete(key)
+        continue
+      }
+      if (key[3] && key[3] !== '@echo') continue
+      const stored = await tx.store.get(key)
+      if (!stored) continue
+      const rest = remaining(stored, removed)
+      if (!rest.length) await tx.store.delete(key)
+      else if (rest.length < asList(stored).length) await tx.store.put(packed(rest), key)
     }
     await tx.done
     return true

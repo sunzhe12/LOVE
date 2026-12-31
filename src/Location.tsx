@@ -84,7 +84,7 @@ function Permission({ cancel, switching }: { cancel: () => void; switching: bool
               </span>
             </label>
           )}
-          <small>在地图上查看位置时，OpenStreetMap 会收到所浏览区域的地图请求。</small>
+          <small>查看位置时，所选底图服务（OpenStreetMap 或 OpenFreeMap）会收到浏览区域的请求。</small>
         </>
       )}
       {switching && <p>只更新你共享给「{other.name}」的位置。原结束时间保持不变，可随时切回手动。</p>}

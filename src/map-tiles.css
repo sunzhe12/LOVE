@@ -1,0 +1,136 @@
+.street-frame .map-vector,
+.shared-map .map-vector {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+.map-vector canvas {
+  max-width: none;
+}
+.map-sources {
+  position: absolute;
+  z-index: 2;
+  left: 10px;
+  bottom: 31px;
+  max-width: calc(100% - 20px);
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  color: #163e32;
+  font-size: 12px;
+}
+.map-layers,
+.map-network,
+.map-problem,
+.map-choices {
+  background: #fffffff7;
+  border-radius: 15px;
+  box-shadow:
+    0 1px 4px #12312512,
+    0 4px 15px #14393318;
+}
+.map-sources button {
+  color: inherit;
+  min-height: 44px;
+  padding: 0 10px;
+  gap: 5px;
+  font-size: 12px;
+}
+.map-sources svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.map-sources .map-layers {
+  flex: none;
+}
+.map-choices {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: min(213px, calc(100vw - 127px));
+  padding: 6px;
+}
+.map-choices button {
+  width: 100%;
+  background: transparent;
+  border-radius: 11px;
+  text-align: left;
+  justify-content: space-between;
+  font-weight: 600;
+  font-size: 14px;
+}
+.map-choices button[aria-pressed='true'] {
+  background: #e7f4ec;
+  color: #16614c;
+}
+.map-choices small {
+  font-size: 11px;
+  color: #48685d;
+  display: block;
+  line-height: 1.4;
+  font-weight: 400;
+}
+.map-choices > small {
+  padding: 5px 8px 0;
+}
+.map-network {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 10px;
+}
+.map-network.loading {
+  animation: map-wait 0.6s;
+}
+@keyframes map-wait {
+  0%,
+  90% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+.map-problem {
+  display: grid;
+  overflow: hidden;
+  text-align: center;
+}
+.map-problem button {
+  background: transparent;
+  padding: 5px 8px;
+  line-height: 1.35;
+}
+@media (max-width: 359px) {
+  .map-problem button svg {
+    display: none;
+  }
+}
+.map-problem span {
+  padding: 7px;
+}
+.map-problem button:last-child {
+  background: #e7f4ec;
+  color: #155d49;
+  font-weight: 600;
+}
+.map-credit {
+  position: absolute;
+  z-index: 1;
+  right: 0;
+  bottom: 0;
+  background: #ffffffe6;
+  padding: 1px 14px;
+  color: #234e43;
+  font-size: 10px;
+  line-height: 1.35;
+  text-align: right;
+  border-top-left-radius: 8px;
+}
+.map-credit a {
+  color: inherit;
+  white-space: nowrap;
+  text-decoration: underline;
+}

@@ -1,17 +1,16 @@
-import { useEffect, useRef, useState } from 'react'
-import { circle, divIcon, map as leafletMap, marker, tileLayer, type Map as LeafletMap } from 'leaflet'
+import { useLayoutEffect, useState } from 'react'
+import { circle, divIcon, map as leafletMap, marker, type Map as LeafletMap } from 'leaflet'
 import { LocateFixed, MapPin, Minus, Plus } from 'lucide-react'
 import 'leaflet/dist/leaflet.css'
+import MapTiles from './MapTiles'
 
 type Place = { latitude: number; longitude: number; accuracy?: number }
 type PickPoint = (lat: number, lon: number) => void
-const tiles = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
 const format = (n: number) => Math.round(n * 1e6) / 1e6
 export default function Street({ point, onPick }: { point?: Place; onPick?: PickPoint }) {
-  const host = useRef<HTMLDivElement>(null)
-  const leaflet = useRef<LeafletMap | null>(null)
-  const [error, fail] = useState(false)
-  const [attempt, retry] = useState(0)
+  const [host, mount] = useState<HTMLDivElement | null>(null)
+  const [view, setView] = useState<LeafletMap | null>(null)
+  const [loaded, available] = useState(false)
   const [ready, enable] = useState(false)
   const picking = !!onPick
   const latitude = point?.latitude ?? 33
@@ -21,12 +20,9 @@ export default function Street({ point, onPick }: { point?: Place; onPick?: Pick
     ? Math.min(16, Math.max(6, Math.floor(Math.log2(11000000 / Math.max(1, accuracy)))))
     : 3
   const polar = Math.abs(latitude) > 85.0511
-  useEffect(() => {
-    const element = host.current
-    if (!element || polar) return
-    let alive = true
-    let loaded = false
-    const map = leafletMap(element, {
+  useLayoutEffect(() => {
+    if (!host || polar) return
+    const map = leafletMap(host, {
       zoomControl: false,
       attributionControl: false,
       minZoom: 2,
@@ -36,25 +32,8 @@ export default function Street({ point, onPick }: { point?: Place; onPick?: Pick
       scrollWheelZoom: !picking,
       doubleClickZoom: !picking,
     }).setView([latitude, longitude], startZoom)
-    leaflet.current = map
-    const layer = tileLayer(tiles, { referrerPolicy: 'origin', updateWhenIdle: true, keepBuffer: 0 })
-    const timeout = setTimeout(() => {
-      if (alive && !loaded) fail(true)
-    }, 10000)
-    layer.on('tileload', () => {
-      if (alive) {
-        loaded = true
-        fail(false)
-        clearTimeout(timeout)
-      }
-    })
-    layer.on('load', () => {
-      if (alive && !loaded) fail(true)
-    })
-    layer.on('tileerror', () => {
-      if (alive) fail(true)
-    })
-    layer.addTo(map)
+    setView(map)
+    enable(false)
     if (picking) {
       map.on('click', (e) => {
         map.panTo(e.latlng, { animate: false })
@@ -76,30 +55,27 @@ export default function Street({ point, onPick }: { point?: Place; onPick?: Pick
         icon: divIcon({ className: 'street-dot', iconSize: [22, 22] }),
       }).addTo(map)
     }
-    const observer = new ResizeObserver(() => {
-      if (alive) map.invalidateSize({ pan: false })
-    })
-    observer.observe(element)
+    const observer = new ResizeObserver(() => map.invalidateSize({ pan: false }))
+    observer.observe(host)
     return () => {
-      alive = false
-      clearTimeout(timeout)
       observer.disconnect()
       map.remove()
-      leaflet.current = null
+      setView(null)
     }
-  }, [latitude, longitude, accuracy, attempt, picking, polar, startZoom])
+  }, [host, latitude, longitude, accuracy, picking, polar, startZoom])
 
   if (polar) return <small>该地点超出街道地图的极区范围。可在足迹地球上查看打卡。</small>
   return (
     <div className={'street-wrap' + (onPick ? ' picking' : '')}>
       <div className="street-frame">
-        <div ref={host} aria-label="可缩放街道地图" className="street-surface" />
+        {view && <MapTiles view={view} onReady={available} />}
+        <div ref={mount} aria-label="可缩放街道地图" className="street-surface" />
         {picking && <MapPin className="street-cross" aria-hidden />}
         <div className="street-tools">
-          <button type="button" aria-label="放大地图" onClick={() => leaflet.current?.zoomIn()}>
+          <button type="button" aria-label="放大地图" onClick={() => view?.zoomIn()}>
             <Plus />
           </button>
-          <button type="button" aria-label="缩小地图" onClick={() => leaflet.current?.zoomOut()}>
+          <button type="button" aria-label="缩小地图" onClick={() => view?.zoomOut()}>
             <Minus />
           </button>
           {point && (
@@ -107,7 +83,7 @@ export default function Street({ point, onPick }: { point?: Place; onPick?: Pick
               type="button"
               aria-label="回到标记点"
               onClick={() => {
-                leaflet.current?.setView([latitude, longitude], startZoom)
+                view?.setView([latitude, longitude], startZoom)
                 enable(false)
               }}
             >
@@ -115,27 +91,6 @@ export default function Street({ point, onPick }: { point?: Place; onPick?: Pick
             </button>
           )}
         </div>
-        <a
-          className="street-credit"
-          target="_blank"
-          rel="noopener noreferrer"
-          href="https://www.openstreetmap.org/copyright"
-        >
-          © OpenStreetMap contributors
-        </a>
-        {error && (
-          <button
-            className="street-retry"
-            type="button"
-            onClick={() => {
-              fail(false)
-              enable(false)
-              retry(attempt + 1)
-            }}
-          >
-            地图未加载完整，点此重试
-          </button>
-        )}
       </div>
       {onPick ? (
         <div className="street-pick">
@@ -143,9 +98,9 @@ export default function Street({ point, onPick }: { point?: Place; onPick?: Pick
           <button
             type="button"
             className="primary"
-            disabled={!ready || error}
+            disabled={!ready || !loaded}
             onClick={() => {
-              const latlng = leaflet.current?.getCenter().wrap()
+              const latlng = view?.getCenter().wrap()
               if (latlng) onPick(format(latlng.lat), format(latlng.lng))
             }}
           >
@@ -153,9 +108,7 @@ export default function Street({ point, onPick }: { point?: Place; onPick?: Pick
           </button>
         </div>
       ) : (
-        <small className="street-hint">
-          双指缩放，拖动查看周边 · {latitude.toFixed(6)}, {longitude.toFixed(6)}
-        </small>
+        <small className="street-hint">双指缩放，拖动查看周边</small>
       )}
     </div>
   )
