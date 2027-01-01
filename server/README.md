@@ -50,7 +50,7 @@ node --test server/*.test.mjs
 | POST /api/join | 否 | `{name,invite}` | `{token,roomId,memberId}` |
 | POST /api/invite | 需 | `{}` | `{invite,expiresAt}`，重新生成会立即作废旧码 |
 | POST /api/profile | 需 | `{name,gender?}` | `{id,name,gender}`，只改本人资料，昵称最长 32 |
-| GET /api/sync?after=0 | 需 | after 为非负整数，默认 0 | `{members:[{id,name,gender?}],records,cursor,hasMore,routines:true,personalization:true,memoryWall:true,decor:true,photoPlaces:boolean}`，仅本人条目含 gender |
+| GET /api/sync?after=0 | 需 | after 为非负整数，默认 0 | `{members:[{id,name,gender?}],records,cursor,hasMore,routines:true,personalization:true,memoryWall:true,decor:true,windowViews:true,photoPlaces:boolean}`，仅本人条目含 gender |
 | GET /api/sync?after=0&location=status | 需 | 请求共享状态 | 已配对时附加 `location` 元数据，不包含临时共享坐标，不改变记录游标 |
 | GET /api/location | 需 | 已配对 | 双方的最新有效位置及共享状态，附加 `?status=1` 仅返回状态 |
 | GET /api/sync?after=0&location=1 | 需 | 兼容 V0.2.6 客户端 | 已配对时附加完整位置快照 |
@@ -71,6 +71,7 @@ node --test server/*.test.mjs
 | date | `{text,date,yearly}`，yearly 为布尔值 | 原作者 |
 | couple | `{date}` | 双方 |
 | echo | `{photoId,companionId,gift,text}`，text 最长 160，可空。没有附图时传 `companionId: ""` | 回应作者 |
+| windowView | `{image,city,text,localTime,sky}`，每人最新一幅，须提交 ifSeq | 仅本人写入和撤回，双方可见 |
 | decor | `{item,color}`，每人固定一个摆件位。须提交 ifSeq | 仅本人写入，双方可见 |
 | routine | `{weekday,weekend}`，两个各含五个活动的数组。须提交 ifSeq | 仅该成员写入，双方可见 |
 | avatar | `{image,style}`，JPEG 或空字符串，内置样式编号 0、2 或 4 | 本人 |
@@ -81,6 +82,12 @@ node --test server/*.test.mjs
 聊天发送后如果响应丢失，原样重试应复用同一条消息的 `id` 和完整 `data`，包括首次生成的 `createdAt`。服务端对同一作者、同一编号、相同内容的消息返回原记录，保留 `seq` 和 `updatedAt`。删除后重试不会恢复原消息。聊天页按服务端记录顺序显示，避免两部手机的时钟偏差打乱对话。
 
 除消息和回应外 text 最长 500。日期使用存在的 `YYYY-MM-DD`。照片以 JPEG、PNG 或 WebP 的 Base64 Data URL 内嵌。接口检查类型、编码和文件头，不会重新解码图像。动作支持 `hug`、`dance`、`picnic`、`walk`、`photo`、`rest`。礼物支持 `tea`、`flower`、`star`。单条请求最大 3 MiB，含 Base64 膨胀和 JSON。
+
+### V0.2.10 同一扇窗
+
+- 同步返回 `windowViews: true`。沿用 records 表和增量游标。每人一条固定 `windowView_<memberId>`，按空间成员顺序显示。创建和撤回后重新发布传 `ifSeq: 0`，更新或删除须匹配当前记录的 seq。用户只能写自己的窗格。
+- `image` 为不超过 1.8 MiB 的 JPEG 数据 URL 或空字符串，空值使用程序绘制的天空。城市 city 和留言 text 可空，分别最多 24 和 80 个 UTF-16 代码单元。localTime 形如 `2027-01-01T18:01`，是发布手机当时的本地时间。sky 为 sun、cloud、rain、snow、sunset、moon 之一。
+- 窗景和照片、共享位置分开，不参与写作上下文。客户端直接处理可选的 [Open-Meteo 天气查询](../docs/同一扇窗.md)，无需给服务端配置密钥。服务器只收到确认分享的内容，不接收城市中心坐标。
 
 ### V0.2.7 照片地点与双人布置
 

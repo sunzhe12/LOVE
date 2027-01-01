@@ -92,6 +92,7 @@ export function FlatRoom({
   action: base,
   photo,
   companionPhoto,
+  windowViews,
   place = 'home',
   appearance,
   feelings,
@@ -152,6 +153,25 @@ export function FlatRoom({
               height="400"
             />
           </svg>
+          {/* Existing rear opening projected through the same camera as
+              the background. Leave empty panes transparent over the trees. */}
+          <g transform="matrix(.7071 .284 0 .916 224.8 89.9)">
+            {windowViews?.map(
+              (src, i) =>
+                src && (
+                  <g key={i} transform={`translate(${i * 60} 0)`}>
+                    <image href={src} width="52.8" height="76.1" preserveAspectRatio="xMidYMid slice" />
+                    <rect
+                      width="52.8"
+                      height="76.1"
+                      fill={night ? '#222945' : '#fff8e7'}
+                      opacity={night ? 0.36 : 0.08}
+                    />
+                  </g>
+                ),
+            )}
+            <rect data-flat-window="" x="-4" y="-4" width="121" height="84" fill="transparent" />
+          </g>
           {/* Project the two photographs together onto the left wall, after cropping. */}
           <g transform="matrix(.7071 -.284 0 .916 68.4 146.92)">
             {images.length === 2 && <rect width="61.8" height="43.2" fill="#f3eddf" />}

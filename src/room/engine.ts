@@ -29,7 +29,7 @@ function makeRoom(renderer: T.WebGLRenderer) {
     dollhouse = group(scene)
   const shadow = addShadows()
   const home = group(dollhouse)
-  const { frame, updateClock, setNight, disposeWindow } = apartment(home, shadow)
+  const { frame, windowPlane, updatePane, updateClock, setNight, disposeWindow } = apartment(home, shadow)
   const cat = houseCat(dollhouse, shadow)
   const homeView = frame.material.map
   const heads: T.Object3D[] = []
@@ -147,6 +147,21 @@ function makeRoom(renderer: T.WebGLRenderer) {
   }
   return {
     night: illuminate,
+    updatePane,
+    hitWindow(clientX: number, clientY: number) {
+      if (location !== 'home') return false
+      const bounds = renderer.domElement.getBoundingClientRect()
+      if (!bounds.width || !bounds.height) return false
+      const ray = new T.Raycaster()
+      ray.setFromCamera(
+        new T.Vector2(
+          ((clientX - bounds.left) * 2) / bounds.width - 1,
+          1 - ((clientY - bounds.top) * 2) / bounds.height,
+        ),
+        camera,
+      )
+      return ray.intersectObject(windowPlane, false).length > 0
+    },
     resize(w: number, h: number) {
       if (!w || !h) return
       // Bound the backing buffer even on high-DPR phones and landscape tablets.

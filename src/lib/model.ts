@@ -40,6 +40,13 @@ export type Data = {
     color: 'peach' | 'mint' | 'lemon' | 'lilac'
   }
   cover: { image: string }
+  windowView: {
+    image: string
+    city: string
+    text: string
+    localTime: string
+    sky: 'sun' | 'cloud' | 'rain' | 'snow' | 'sunset' | 'moon'
+  }
   look: Look
   cycleStatus: { day: string; phase: Phase }
   routine: Routine

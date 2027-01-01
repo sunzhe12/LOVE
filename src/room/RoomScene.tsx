@@ -19,6 +19,8 @@ export type RoomProps = {
   night: boolean
   photo?: string
   companionPhoto?: string
+  windowViews?: (string | undefined)[]
+  onWindow?: () => void
   gift?: Gift
   giftFrom?: 0 | 1
   appearance?: Look[]
@@ -32,7 +34,40 @@ type Gesture = {
   startX: number
   startY: number
   previousX: number
+  flatWindow: boolean
   axis?: 'horizontal' | 'vertical'
+}
+
+// Observe each side separately so replacing one photo never clears the
+// other. A late image decode must not restore an already withdrawn view.
+function useWindowPane(
+  index: 0 | 1,
+  source: string | undefined,
+  room: React.RefObject<Engine | null>,
+  wake: React.RefObject<() => void>,
+) {
+  useEffect(() => {
+    const engine = room.current
+    if (!engine) return
+    engine.updatePane(index)
+    wake.current()
+    if (!source) return
+    let image: HTMLImageElement | undefined = new Image()
+    image.decoding = 'async'
+    image.onload = image.onerror = () => {
+      if (!image || room.current !== engine) return
+      engine.updatePane(index, image)
+      image = undefined
+      wake.current()
+    }
+    image.src = source
+    return () => {
+      if (!image) return
+      image.onload = image.onerror = null
+      image.removeAttribute('src')
+      image = undefined
+    }
+  }, [index, source, room, wake])
 }
 
 export default function RoomScene(props: RoomProps) {
@@ -45,6 +80,10 @@ export default function RoomScene(props: RoomProps) {
   const wake = useRef(() => {})
   const drag = useRef<Gesture | null>(null)
   const tap = useRef<Gesture | null>(null)
+  const home = !props.place || props.place === 'home'
+  const panes = home && mode === '3d' ? props.windowViews : undefined
+  useWindowPane(0, panes?.[0], room, wake)
+  useWindowPane(1, panes?.[1], room, wake)
   useEffect(() => {
     const host = mount.current
     if (!host || flat) return
@@ -221,6 +260,7 @@ export default function RoomScene(props: RoomProps) {
           startX: e.clientX,
           startY: e.clientY,
           previousX: e.clientX,
+          flatWindow: e.target instanceof Element && e.target.hasAttribute('data-flat-window'),
         }
         e.currentTarget.setPointerCapture(e.pointerId)
       }}
@@ -247,6 +287,13 @@ export default function RoomScene(props: RoomProps) {
         tap.current = null
         if (e.detail === 0) return touch()
         if (!gesture) return
+        if (
+          home &&
+          props.onWindow &&
+          props.focus === undefined &&
+          (gesture.flatWindow || room.current?.hitWindow(gesture.startX, gesture.startY))
+        )
+          return props.onWindow()
         touch(gesture.startX, gesture.startY)
       }}
       onKeyDown={(e) => {

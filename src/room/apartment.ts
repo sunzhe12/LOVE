@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { Clay, group, ivory, type Shadow } from './models'
+import { Clay, canvasTexture, group, ivory, type Shadow } from './models'
 import {
   branches,
   groundShade,
@@ -37,6 +37,15 @@ function shell(parent: T.Group, b: Clay) {
   const day = branches(false),
     night = branches(true)
   const view = surface(parent, day, 2.94, 2.15, -0.91, 2.245, -3.128, 'back', false)
+  // The outdoor plate stays behind both panes. Each member's view sits
+  // inside the existing mullions and can be cleared independently.
+  const panes = [-1.615, -0.205].map((x) => {
+    const mesh = new T.Mesh(new T.PlaneGeometry(1.41, 1.95), new T.MeshBasicMaterial())
+    mesh.position.set(x, 2.205, -3.072)
+    mesh.visible = false
+    parent.add(mesh)
+    return mesh
+  })
   for (const x of [-2.32, -0.91, 0.5]) b.box(coal, [x, 2.245, -3.065], [0.078, 2.11, 0.097])
   for (const y of [1.23, 3.26]) b.box(coal, [-0.91, y, -3.047], [2.9, 0.08, 0.102])
   b.box('#43372f', [-0.91, 3.244, -2.988], [2.93, 0.178, 0.09], 0.008)
@@ -47,9 +56,33 @@ function shell(parent: T.Group, b: Clay) {
   const frame = surface(parent, landscape(), 1.46, 1.02, -2.887, 2.322, 0.78, 'left')
   return {
     frame,
+    windowPlane: view,
+    updatePane(index: 0 | 1, image?: HTMLImageElement) {
+      const pane = panes[index]
+      pane.visible = false
+      pane.material.map?.dispose()
+      pane.material.map = null
+      if (!image?.naturalWidth || !image.naturalHeight) return
+      // Only retain a small centre crop in GPU and CPU memory. The source
+      // image can be released as soon as the texture has been painted.
+      pane.material.map = canvasTexture(256, 354, (ctx) => {
+        const w = image.naturalWidth,
+          h = image.naturalHeight
+        const scale = Math.max(256 / w, 354 / h)
+        ctx.drawImage(image, (256 - w * scale) / 2, (354 - h * scale) / 2, w * scale, h * scale)
+        const glass = ctx.createLinearGradient(0, 0, 256, 354)
+        glass.addColorStop(0, '#fff8e72b')
+        glass.addColorStop(0.55, '#fff9ea05')
+        glass.addColorStop(1, '#47373626')
+        ctx.fillStyle = glass
+        ctx.fillRect(0, 0, 256, 354)
+      })
+      pane.visible = true
+    },
     setNight(enabled: boolean) {
       halos(enabled)
       view.material.map = enabled ? night : day
+      for (const pane of panes) pane.material.color.set(enabled ? '#aab6cf' : '#fffdf6')
     },
     disposeWindow() {
       ;(view.material.map === day ? night : day).dispose()

@@ -15,6 +15,7 @@ const flows = [
   'batch',
   'album',
   'footprints',
+  'window',
   'play',
   'routines',
   'design',

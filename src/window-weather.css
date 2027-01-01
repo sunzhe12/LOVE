@@ -1,0 +1,64 @@
+.window-weather {
+  min-width: 0;
+  font-size: 13px;
+  color: #405863;
+  grid-column: 1 / -1;
+}
+.window-weather small {
+  display: block;
+  color: inherit;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.weather-line {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.window-weather button {
+  padding: 6px 12px;
+  min-height: 44px;
+  font-weight: 550;
+  color: inherit;
+  border-radius: 14px;
+  background: #eaf1f4;
+}
+.window-weather button svg {
+  width: 17px;
+  height: 17px;
+}
+.weather-line button {
+  flex: none;
+}
+.weather-lookup {
+  display: grid;
+  gap: 7px;
+  padding: 12px;
+  background: #edf3f6;
+  border-radius: 17px;
+}
+.weather-lookup button {
+  background: #ffffffc9;
+}
+.weather-lookup .weather-line button + button {
+  background: #365563;
+  color: white;
+}
+.weather-cities {
+  display: grid;
+  gap: 4px;
+}
+.weather-cities button {
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+}
+.window-weather .weather-credits {
+  font-size: 11px;
+  padding-top: 4px;
+  text-align: right;
+}
+.weather-credits a {
+  color: inherit;
+  white-space: nowrap;
+}

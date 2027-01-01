@@ -40,13 +40,15 @@ function date(value, allowEmpty = false) {
 }
 
 // 只接收客户端重编码的位图，拒绝远程跟踪地址、SVG 和非图像数据。
-function image(value, jpegOnly = false) {
+function image(value, jpegOnly = false, maxBytes) {
   const bad = jpegOnly ? '请上传 JPEG 图片' : '请上传 JPEG、PNG 或 WebP 照片'
   check(typeof value === 'string', bad)
   const prefix = /^data:image\/(jpeg|png|webp);base64,/.exec(value)
   check(prefix && (!jpegOnly || prefix[1] === 'jpeg'), bad)
   const base64 = value.slice(prefix[0].length)
   check(base64.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(base64), bad)
+  if (maxBytes !== undefined)
+    check(Buffer.byteLength(base64, 'base64') <= maxBytes, '照片过大，请压缩后重试')
   const bytes = Buffer.from(base64.slice(0, 32), 'base64')
   const kind = prefix[1]
   check(bytes.length >= 12, bad)
@@ -65,6 +67,7 @@ const schema = {
   couple: ['date'],
   echo: ['photoId', 'companionId', 'gift', 'text'],
   decor: ['item', 'color'],
+  windowView: ['image', 'city', 'text', 'localTime', 'sky'],
   routine: ['weekday', 'weekend'],
   avatar: ['image', 'style'],
   cover: ['image'],
@@ -76,7 +79,15 @@ const actions = ['hug', 'dance', 'picnic', 'walk', 'photo', 'rest']
 const souvenirs = ['shell', 'bag', 'cake', 'case', 'heart', 'camera', 'vinyl', 'moon', 'paw', 'flower']
 const validId = (value) => typeof value === 'string' && /^[A-Za-z0-9_-]{1,96}$/.test(value)
 const validSeq = (value) => Number.isSafeInteger(value) && value >= 0
-export const personalKinds = new Set(['decor', 'routine', 'avatar', 'cover', 'look', 'cycleStatus'])
+export const personalKinds = new Set([
+  'decor',
+  'windowView',
+  'routine',
+  'avatar',
+  'cover',
+  'look',
+  'cycleStatus',
+])
 const personalId = new RegExp('^(' + [...personalKinds].join('|') + ')_[0-9a-f-]{36}$')
 const activities = new Set(['auto', 'work', 'read', 'tea', 'music', 'nap'])
 
@@ -113,6 +124,19 @@ export function validateRecord(body, memberId) {
     check(validId(data.photoId), '请选择要回应的照片')
     check(data.companionId === '' || validId(data.companionId), '请选择自己的照片或留空')
     string(data.text, 160, true)
+  } else if (kind === 'windowView') {
+    if (data.image !== '') image(data.image, true, Math.floor(1.8 * MiB))
+    string(data.city, 24, true)
+    check(!/[\x00-\x1f\x7f]/.test(data.city), '城市名称不能包含控制字符')
+    string(data.text, 80, true)
+    check(['sun', 'cloud', 'rain', 'snow', 'sunset', 'moon'].includes(data.sky), '请选择有效的窗外景色')
+    // Keep the sender's wall-clock reading without assuming the server's time zone.
+    check(
+      typeof data.localTime === 'string' &&
+        /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d$/.test(data.localTime),
+      '请提供有效的当地时间',
+    )
+    date(data.localTime.slice(0, 10))
   } else if (schema[kind].includes('text'))
     string(data.text, kind === 'message' ? 1500 : 500, kind === 'mood' || kind === 'photo')
   if (schema[kind].includes('date')) date(data.date, kind === 'wish')

@@ -32,6 +32,7 @@ import './mobile.css'
 import './design.css'
 import './routines.css'
 import { MemoryPanel } from './MemoryWall'
+import { WindowPanel, WindowEditor } from './SharedWindow'
 import './memory.css'
 import { useMobileViewport, usePhoneBack } from './lib/mobile'
 
@@ -46,6 +47,8 @@ const titles: Record<Panel, string> = {
   echo: '送个回应',
   scenes: '场景',
   decor: '布置小屋',
+  window: '同一扇窗',
+  windowEdit: '分享窗景',
   map: '地图',
   collection: '回忆',
   routine: '日常作息',
@@ -75,6 +78,10 @@ const titles: Record<Panel, string> = {
 }
 function contents(s: Screen) {
   switch (s.panel) {
+    case 'window':
+      return <WindowPanel />
+    case 'windowEdit':
+      return <WindowEditor />
     case 'routine':
       return <RoutineEditor {...s} />
     case 'map':

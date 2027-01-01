@@ -307,6 +307,7 @@ export class Store {
       personalization: true,
       memoryWall: true,
       decor: true,
+      windowViews: true,
       photoPlaces: true,
     }
   }

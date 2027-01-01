@@ -2,7 +2,9 @@
 
 -------------------------------------------------------------
 
-Maps and imagery
+Maps, imagery and optional weather
+Weather illustrations adapted from weather codes · Open-Meteo · https://open-meteo.com/ · CC BY 4.0 · https://creativecommons.org/licenses/by/4.0/
+City search · GeoNames · https://www.geonames.org/ · via https://open-meteo.com/en/docs/geocoding-api
 Leaflet · https://leafletjs.com/ · Streets © OpenStreetMap contributors · https://www.openstreetmap.org/copyright
 OpenFreeMap · https://openfreemap.org/ · © OpenMapTiles · https://openmaptiles.org/ · Data © OpenStreetMap contributors
 Earth texture · Blue Marble (NASA Earth Observatory) · three-globe 2.45.7 example/img/earth-blue-marble.jpg · https://github.com/vasturiano/three-globe

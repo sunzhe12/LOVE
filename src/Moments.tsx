@@ -43,6 +43,7 @@ import { PhotoLife, Mini } from './Life'
 import { gifts } from './lib/life'
 import { souvenirs, souvenirFor, venues, venueFor, keepsake, type Venue } from './lib/memory'
 import { ownedDecor } from './room/decor'
+import { pairedWindows, windowSource } from './lib/windowView'
 import { playHint } from './room/play'
 const Scene = lazy(() => import('./room/RoomScene'))
 
@@ -357,6 +358,19 @@ export function Room() {
     const current = moods.find((m) => m.memberId === member.id && iso(stamp(m)) === today)
     return current ? moodIcons[current.data.mood] || '' : ''
   })
+  const windows = pairedWindows(rows, members)
+  const panes = windows.map((view, i) => view && windowSource(view.data, i))
+  const seeWindow = () => open('window')
+  const windowButton = (
+    <button className="window-entry" aria-haspopup="dialog" aria-label="同一扇窗" onClick={seeWindow}>
+      <span aria-hidden="true">
+        {panes.map((url, i) => (
+          <i key={i}>{url && <img alt="" src={url} />}</i>
+        ))}
+      </span>
+      同一扇窗
+    </button>
+  )
   const decor = members.map((member) => ownedDecor(rows, member.id)?.data)
   const now = useRoomTime()
   const [living, setLiving] = useState(!roomId)
@@ -510,6 +524,7 @@ export function Room() {
           <button aria-pressed={!daily} onClick={() => switchScene(false)}>
             回忆
           </button>
+          {windowButton}
         </div>
         <div className="scene" data-place={place} data-activity={sceneKey} data-closeup={focus}>
           <div className="scene-viewport" ref={viewport}>
@@ -528,6 +543,8 @@ export function Room() {
                 appearance={looks}
                 feelings={feelings}
                 decor={decor}
+                windowViews={panes}
+                onWindow={seeWindow}
                 gift={daily ? undefined : gift}
                 giftFrom={members[0]?.id === from ? 0 : 1}
               />
@@ -595,6 +612,7 @@ export function Room() {
           >
             {daily ? '回忆' : '日常'}
           </button>
+          {windowButton}
           {daily && <DailyCaption pair={daily} focus={focus} setFocus={setFocus} />}
           {daily && trialPair && (
             <button className="exit-trial" onClick={() => switchScene(true)}>

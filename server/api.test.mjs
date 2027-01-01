@@ -584,6 +584,11 @@ test('模型默认关闭，启用后仅提交显式选择的文字，限额和�
   const partner = await api('join', { name: '乙', invite })
   assert.equal((await api('status')).ai, true)
   await api('record', { kind: 'message', id: 'chat', data: { text: '不应出现的内容' } }, token)
+  await api(
+    'record',
+    personal(partner, 'windowView', { ...skyline, image: jpeg, city: '窗外测试城', text: '窗外留言' }),
+    partner.token,
+  )
   await api('ai', { task: 'post', text: '随便', image: png }, partner.token, 400)
   await api('ai', { task: 'post', text: png }, partner.token, 400)
   await api('ai', { task: 'caption', text: '描述' }, undefined, 401)
@@ -597,7 +602,7 @@ test('模型默认关闭，启用后仅提交显式选择的文字，限额和�
     const body = JSON.parse(options.body)
     assert.equal(body.messages.length, 2)
     assert.equal(body.messages[1].content, '只选择这句')
-    assert.doesNotMatch(options.body, /不应出现的内容|小满|test-secret/)
+    assert.doesNotMatch(options.body, /不应出现的内容|小满|test-secret|窗外测试城|窗外留言|data:image/)
   }
   const failed = await api('ai', { task: 'caption', text: '文字' }, token, 502)
   assert.doesNotMatch(failed.error, /test-secret/)
@@ -698,6 +703,86 @@ const jpeg =
 function personal(member, kind, data, ifSeq = 0) {
   return { id: kind + '_' + member.memberId, kind, data, ifSeq }
 }
+
+const skyline = { image: '', city: '', text: '', localTime: '2024-02-29T23:59', sky: 'sunset' }
+
+test('同一扇窗按成员保留最新一景，双方可看，仅本人能修改、撤下和重新分享', async (t) => {
+  const { api, first } = await setup(t)
+  const mine = personal(first, 'windowView', skyline)
+  const initial = await api('record', mine, first.token)
+  const second = await api('join', { name: '乙', invite: first.invite })
+  const other = await api('create', { name: '另一个空间' })
+  const joined = await api('sync', undefined, second.token)
+  assert.equal(joined.windowViews, true)
+  assert.deepEqual(joined.records, [initial])
+  assert.deepEqual((await api('sync', undefined, other.token)).records, [])
+  const theirs = personal(second, 'windowView', {
+    ...skyline,
+    localTime: '2024-03-01T00:00',
+    image: jpeg,
+    sky: 'moon',
+    city: '杭州',
+    text: '晚安',
+  })
+  await api('record', photo(theirs.id), first.token, 400)
+  await api('record', theirs, first.token, 403)
+  const moon = await api('record', theirs, second.token)
+  const edit = { ...mine, ifSeq: initial.seq, data: { ...skyline, sky: 'rain', image: jpeg } }
+  await api('record', edit, second.token, 403)
+  const rain = await api('record', edit, first.token)
+  await api('record', edit, first.token, 409)
+  await api('record', { ...remove(mine), ifSeq: initial.seq }, first.token, 409)
+  for (const { token } of [first, second]) {
+    const { records } = await api('sync', undefined, token)
+    assert.deepEqual(records, [moon, rain])
+  }
+  const deletion = { ...remove(mine), ifSeq: rain.seq }
+  await api('record', deletion, second.token, 403)
+  const removed = await api('record', deletion, first.token)
+  assert.equal(removed.deleted, true)
+  assert.deepEqual(removed.data, {})
+  assert.deepEqual((await api('sync?after=' + rain.seq, undefined, second.token)).records, [removed])
+  await api('record', { ...edit, ifSeq: rain.seq }, first.token, 409)
+  const again = await api('record', mine, first.token)
+  assert.deepEqual((await api('sync', undefined, second.token)).records, [moon, again])
+})
+
+test('窗景校验本地时间、城市、留言、图像大小和天空类型，不允许写入定位字段', async (t) => {
+  const { api, first } = await setup(t)
+  const item = personal(first, 'windowView', skyline)
+  await api('record', { ...item, ifSeq: undefined }, first.token, 400)
+  await api('record', remove(item), first.token, 400)
+  const tooBig = Buffer.alloc(Math.floor(1.8 * 1024 * 1024) + 1)
+  Buffer.from(jpeg.split(',')[1], 'base64').copy(tooBig)
+  for (const patch of [
+    { image: null },
+    { image: 'https://example.com/a.jpeg' },
+    { image: png },
+    { image: jpeg.replace('/9j/', 'AAAA') },
+    { image: 'data:image/jpeg;base64,' + tooBig.toString('base64') },
+    { city: '城'.repeat(25) },
+    { city: '甲\n乙' },
+    { text: '字'.repeat(81) },
+    { localTime: '2026-02-29T12:00' },
+    { localTime: '2024-01-01T24:00' },
+    { localTime: '2024-01-01T16:60' },
+    { localTime: '2024-01-01T16:30Z' },
+    { sky: 'comet' },
+    { latitude: 31, longitude: 121 },
+    { place: { name: '家' } },
+    { photoId: 'photo' },
+    ...Object.keys(skyline).map((key) => ({ [key]: undefined })),
+  ]) {
+    await api('record', { ...item, data: { ...skyline, ...patch } }, first.token, 400)
+  }
+  assert.deepEqual((await api('sync', undefined, first.token)).records, [])
+  const data = { ...skyline, city: '甲'.repeat(24), text: '乙'.repeat(80), createdAt: 0 }
+  let seq = 0
+  for (const sky of ['sun', 'cloud', 'rain', 'snow', 'sunset', 'moon']) {
+    const record = await api('record', personal(first, 'windowView', { ...data, sky }, seq), first.token)
+    seq = record.seq
+  }
+})
 
 test('头像、个人封面和装扮独立同步，仅容许本人提交、重置和重新设置', async (t) => {
   const { api, first } = await setup(t)

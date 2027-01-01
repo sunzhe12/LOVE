@@ -30,6 +30,8 @@ export type Panel =
   | 'collection'
   | 'scenes'
   | 'decor'
+  | 'window'
+  | 'windowEdit'
   | 'map'
   | 'routine'
   | 'keepsakes'
@@ -84,6 +86,7 @@ type Changes = {
   hasMore: boolean
   location?: LocationSnapshot
   decor?: boolean
+  windowViews?: boolean
   memoryWall?: boolean
   photoPlaces?: boolean
   routines?: boolean
@@ -211,7 +214,7 @@ async function writeLocal(inputRows: Entry[] | 'clear-samples', options: WriteOp
   return result
 }
 const shared = new Set<Kind>(['couple'])
-const personal = new Set<Kind>(['avatar', 'cover', 'look', 'cycleStatus', 'routine', 'decor'])
+const personal = new Set<Kind>(['avatar', 'cover', 'look', 'cycleStatus', 'routine', 'decor', 'windowView'])
 function useStore() {
   const [session, setSession] = useState<Session | null>(() =>
     JSON.parse(localStorage.getItem('session') || 'null'),
@@ -221,6 +224,7 @@ function useStore() {
   const [members, setMembers] = useState<Member[]>(() => (session ? [] : localMembers()))
   const [today, setToday] = useState(iso())
   const [ready, setReady] = useState(false)
+  const [windowSupport, setWindowSupport] = useState(false)
   const [decorSupport, setDecorSupport] = useState(false)
   const [routineSupport, setRoutineSupport] = useState(false)
   const [connection, setConnection] = useState<'offline' | 'connected' | 'loading'>('loading')
@@ -306,6 +310,7 @@ function useStore() {
     setCycleSyncFailed(false)
     active.current = next?.token
     setReady(false)
+    setWindowSupport(false)
     setDecorSupport(false)
     setWallSupport(false)
     setPlaceSupport(false)
@@ -392,6 +397,7 @@ function useStore() {
           if (stop || !isCurrent(session)) return
           sharing.controller.receive(changes.location, requested)
           cursor = changes.cursor
+          setWindowSupport(changes.windowViews === true)
           setDecorSupport(changes.decor === true)
           setWallSupport(changes.memoryWall === true)
           setPlaceSupport(changes.photoPlaces === true)
@@ -756,6 +762,7 @@ function useStore() {
     partnerStatus: owned('cycleStatus', other.id),
     setRoutine,
     decorSupport: !session || decorSupport,
+    canShareWindow: !session || windowSupport,
     canSaveRoutine: !session || routineSupport,
     looks,
     dress,
